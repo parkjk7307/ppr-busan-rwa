@@ -1,0 +1,37 @@
+[toolchain]
+anchor_version = "1.2.2"
+solana_version = "4.4.2"
+package_manager = "pnpm"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+registry = "6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku"
+
+[programs.localnet]
+registry = "6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku"
+
+[provider]
+cluster = "localnet"
+wallet = "/home/user/blockchain-ppr/keys/admin.json"
+
+[scripts]
+test = "pnpm exec vitest run --config tests/vitest.config.ts"
+
+[hooks]
+
+[test]
+startup_wait = 30000
+shutdown_wait = 2000
+upgradeable = false
+
+[test.validator]
+bind_address = "127.0.0.1"
+url = "https://api.devnet.solana.com"
+ledger = ".anchor/test-ledger"
+rpc_port = 8899
+
+[[test.validator.clone]]
+address = "22zoJMtdu4tQc2PzL74ZUT7FrwgB1Udec8DdW4yw4BdG"
