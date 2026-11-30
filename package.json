@@ -1,0 +1,27 @@
+{
+  "name": "ppr",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "w0": "tsx scripts/w0-check.ts",
+    "keys:init": "tsx scripts/keys-init.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "dependencies": {
+    "@ppr/core": "workspace:*",
+    "@solana/kit": "5.5.1",
+    "sas-lib": "1.0.10"
+  }
+}

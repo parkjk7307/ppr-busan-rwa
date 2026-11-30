@@ -1,0 +1,9 @@
+# 열쇠 파일은 저장소에 올리지 않음 (REQ-N-03, TC-N-02)
+keys/
+node_modules/
+dist/
+.next/
+target/
+test-ledger/
+data/
+*.log
