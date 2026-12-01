@@ -71,14 +71,24 @@ export function mockFile(assetIndex: number, item: number, period: number, varia
 }
 
 /**
+ * 시연 대본 통합 시험(7-3번 탭 2절 준비 5번)의 시험용 원본 apps/web/e2e/fixtures/deposit.csv와 deposit-edited.csv에 든 금액(원).
+ * 장면 1-4에서 화면으로 올리는 원본이라, 체인에 이 금액이 없는지도 audit:chain이 찾는다(TC-N-01).
+ * 두 파일의 금액은 반드시 이 목록에 있어야 한다. e2e(demo.spec.ts)가 파일의 숫자를 읽어 이 목록과 맞춰 본다.
+ * deposit-edited.csv는 deposit.csv의 둘째 입금액의 숫자 한 자리(8,760,000 → 8,790,000)만 고친 사본이다(합계 줄은 그대로)(7번 탭 B.3 장면 3).
+ */
+export const E2E_FIXTURE_AMOUNTS: readonly number[] = [12_340_000, 8_760_000, 15_020_000, 36_120_000, 8_790_000];
+
+/**
  * audit:chain(TC-N-01, REQ-N-02)이 "체인에 없어야 한다"고 찾는 금액. 시연 스크립트가 모의 원본에 넣는 금액 전부다.
  * - seed: 입금 항목, 자산 0~2, 주기 0 ~ SEED_ENDED_PERIODS−1, variant 0 (seed.ts)
  * - demo:upload: 가동 항목만 올려 금액이 들어가지 않음 (demo-upload.ts, ITEM_CODE = 가동)
+ * - e2e: 장면 1-4에서 화면으로 올리는 시험용 원본의 금액 (E2E_FIXTURE_AMOUNTS)
  * 값은 mockAmount 하나에서 나오므로 금액 계산을 바꾸면 여기도 함께 바뀐다 (Claude가 정함, W10-1)
  */
 export function demoAmounts(): number[] {
   const out: number[] = [];
   for (let i = 0; i < DEMO_ASSETS.length; i++)
     for (let p = 0; p < SEED_ENDED_PERIODS; p++) out.push(mockAmount(i, p));
+  out.push(...E2E_FIXTURE_AMOUNTS);
   return out;
 }

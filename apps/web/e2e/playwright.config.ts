@@ -4,7 +4,8 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: /.*\.spec\.ts$/,
+  // 시연 대본 통합 시험(demo.spec.ts)은 따로 돈다: pnpm e2e (demo.config.ts)
+  testMatch: /recommended\.spec\.ts$/,
   timeout: 20 * 60_000,
   expect: { timeout: 30_000 },
   workers: 1,

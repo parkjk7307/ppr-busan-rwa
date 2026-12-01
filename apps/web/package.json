@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test -c e2e/demo.config.ts && node e2e/make-video.mjs"
   },
   "dependencies": {
     "@ppr/core": "workspace:*",

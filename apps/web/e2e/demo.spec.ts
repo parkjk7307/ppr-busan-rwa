@@ -1,0 +1,646 @@
+// 시연 대본 통합 시험 (7-3번 탭, T-01). 명령: 저장소 맨 위에서 `pnpm e2e` (설정은 demo.config.ts).
+// 7번 탭 부록 B.3의 시연 다섯 장면을 발표 순서(E2E-01 → 02 → 05 → 03 → 04, 7번 탭 B.3 끝 문단, 7-3번 탭 변경 기록)로 처음부터 끝까지 돈다.
+// 앞 단계가 만든 기록을 뒤 단계가 쓰므로 한 단계가 실패하면 거기서 멈춘다(7-3번 탭 3절).
+//
+// 7-3번 탭과 정의서가 어긋나는 곳은 정의서·DECISIONS.md를 따랐다(CLAUDE.md 2절). 줄마다 〔정의서를 따름〕으로 적었다.
+//  - 1-5 "서명한 뒤 소금 사본을 내려받음" → 증빙 묶음을 서명 "전에" 내려받아야 서명으로 넘어감(3번 탭 REC-05, 4번 탭 SCR-05, 6번 탭 TC-REC-07,
+//    점검 보고서 B-2). 장면 3은 그 묶음에서 꺼낸 소금을 쓰고, 묶음 안의 원본이 deposit.csv와 같은지 확인한 뒤 deposit.csv를 넣는다(7-3 변경 기록).
+//  - 2-2 "같은 주기를 다른 값으로": demo:upload --scene2의 대상은 가동 기록(D-33). 그래서 SCR-03에서 여는 기록은 1-3에서 올린 가동 기록.
+//  - 1-1 "첫 자산의 줄": 기본 정렬(최근 기록 순)로는 첫 줄이 holder-1의 자산이라는 보장이 없어(점검 보고서 A-5) holder-1의 seed 자산 줄을 고른다.
+//  - 2절 준비 3 `SEED_PERIOD_SEC=5 pnpm seed`: 함께 쓰는 시험용 체인의 seed는 기본 주기 60초로 심어져 있고 체인을 다시 띄우지 않으므로
+//    60초 주기 그대로 쓴다. 1-3의 demo:upload --once는 주기 길이를 체인에서 읽어(D-32) 다음 주기가 끝나기를 최대 60초 기다린다.
+//  - 4-1 "중계 서버를 끔": 이 시험만의 중계 서버(relay-e2e.ts)를 끈다. 함께 쓰는 서버(8787)는 건드리지 않는다.
+// 7-3 3절의 단계 말고 더한 확인(같은 케이스의 나머지 부분): 1-1에서 TC-QRY-01의 세 가지 찾기와 "식별값을 서버로 보내지 않음",
+// 1-5에서 체인의 거래를 읽어 수수료 납부자가 서버이고 보유자가 서명했는지(TC-REC-04), 1-6에서 기록 이력의 탐색기 링크(TC-QRY-02).
+//
+// 영상(W11-1): 장면마다 브라우저 창을 새로 열어 찍고, 장면이 통과하면 산출물/시연-영상/에 발표 순서 번호를 붙여 저장한다.
+// 화면 아래쪽(모의 띠 바로 위)의 검은 띠는 시험이 넣은 자막이다("[시험 자막]"으로 시작). 터미널에서 돈 스크립트의 실제 출력 줄을 옮겨 보인다. 화면(제품)의 일부가 아니다.
+// 시험용 지갑(D-45)을 쓰므로 영상에 실제 지갑 앱의 승인 창은 나오지 않는다(7-3번 탭 5절). 자막에도 그렇게 적는다.
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { address as toAddress } from "@solana/kit";
+import { assetPda, docHash, fromHex, idHash, parseBundle, toHex } from "@ppr/core";
+import { DEMO_ASSETS, E2E_FIXTURE_AMOUNTS } from "../../../scripts/lib/demo-data";
+import { common, connect, downloadBytes, keyAddress, open, relayCall, relayToken } from "./helpers";
+
+test.describe.configure({ mode: "serial" });
+
+const run = promisify(execFile);
+const ROOT = process.env.E2E_ROOT ?? join(import.meta.dirname, "..", "..", "..");
+const RPC = process.env.E2E_RPC_URL ?? "http://127.0.0.1:8899";
+const RELAY_PORT = Number(process.env.E2E_DEMO_RELAY_PORT ?? 8791);
+const RELAY_URL = `http://127.0.0.1:${RELAY_PORT}`;
+const FEE_PAYER = process.env.NEXT_PUBLIC_RELAY_FEE_PAYER ?? "Hghcts15Zr4T4TTXqdPqiUNyDeNuZhyE6ytqQd9cBP4x";
+const OUT = join(import.meta.dirname, "out");
+const RELAY_DATA = join(OUT, "relay-data");
+const RAW_VIDEO = join(OUT, "video-raw");
+const VIDEO_DIR = process.env.E2E_VIDEO_DIR ?? join(ROOT, "산출물", "시연-영상");
+const FAILED_VIDEO = join(OUT, "video-failed");
+const FIX = join(import.meta.dirname, "fixtures");
+const DEPOSIT = join(FIX, "deposit.csv");
+const DEPOSIT_EDITED = join(FIX, "deposit-edited.csv");
+const VIEWPORT = { width: 1280, height: 720 };
+const RUN = `${Date.now() % 1_000_000}`;
+const ITEM_OPERATION = 1; // 가동
+const ITEM_PAYMENT = 2; // 입금
+
+/** 단계 사이에 넘기는 값 (앞 단계가 만든 기록을 뒤 단계가 씀) */
+const st: {
+  asset?: string;
+  op13?: { period: number; record: string; signature: string };
+  payPeriod?: number; rec15?: string; sig15?: string; salt?: string; docHash?: string;
+  scene2?: { record1: string; hash1: string; record3: string };
+} = {};
+
+// ───────────── 도구 ─────────────
+
+/** 시험 자막: 화면 아래쪽(모의 띠 위) 검은 띠. 시험이 넣은 것이며 제품 화면이 아님. 모의 띠·쓰지 않는 말 검사 전에 지움 */
+async function caption(page: Page, title: string, lines: string[] = [], ms = 2600) {
+  await page.evaluate(([t, ls]) => {
+    document.getElementById("e2e-caption")?.remove();
+    const d = document.createElement("div");
+    d.id = "e2e-caption";
+    d.setAttribute("aria-hidden", "true");
+    d.style.cssText = "position:fixed;bottom:54px;left:50%;transform:translateX(-50%);z-index:2147483647;max-width:1220px;"
+      + "background:rgba(17,17,17,.9);color:#fff;font:600 19px/1.45 sans-serif;padding:10px 16px;border-radius:8px;"
+      + "white-space:pre-wrap;pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.4)";
+    d.textContent = `[시험 자막] ${t}${ls.length ? "\n" + ls.join("\n") : ""}`;
+    document.body.appendChild(d);
+  }, [title, lines] as const);
+  if (ms > 0) {
+    await page.waitForTimeout(ms);
+    await uncaption(page);
+  }
+}
+async function uncaption(page: Page) {
+  await page.evaluate(() => document.getElementById("e2e-caption")?.remove()).catch(() => {});
+}
+/** 7-3번 탭 3절 끝 "모든 단계에서 함께 보는 것" (자막을 지운 뒤) */
+async function check(page: Page) {
+  await uncaption(page);
+  await common(page);
+}
+
+/** 장면마다 새 브라우저 창 (영상을 장면별 파일로) */
+async function newWindow(browser: Browser): Promise<[BrowserContext, Page]> {
+  const ctx = await browser.newContext({ viewport: VIEWPORT, recordVideo: { dir: RAW_VIDEO, size: VIEWPORT }, acceptDownloads: true });
+  return [ctx, await ctx.newPage()];
+}
+/** 창을 닫고 영상을 저장. 장면이 통과했을 때만 산출물에, 아니면 out/video-failed에 */
+async function closeWindow(ctx: BrowserContext, page: Page, name: string, passed: boolean) {
+  const v = page.video();
+  await ctx.close();
+  if (!v) return;
+  const dir = passed ? VIDEO_DIR : FAILED_VIDEO;
+  mkdirSync(dir, { recursive: true });
+  await v.saveAs(join(dir, `${name}.webm`));
+  await v.delete().catch(() => {});
+}
+
+/** 저장소 맨 위에서 pnpm 스크립트를 돌림. 끝난 값과 출력을 돌려줌 */
+async function pnpm(args: string[], timeout = 180_000): Promise<{ code: number; out: string }> {
+  try {
+    const r = await run("pnpm", args, { cwd: ROOT, env: { ...process.env, RPC_URL: RPC }, timeout, maxBuffer: 16 << 20 });
+    return { code: 0, out: `${r.stdout}${r.stderr}` };
+  } catch (e) {
+    const x = e as { code?: number; stdout?: string; stderr?: string };
+    return { code: typeof x.code === "number" ? x.code : 1, out: `${x.stdout ?? ""}${x.stderr ?? ""}` };
+  }
+}
+const lastLine = (out: string, re: RegExp) => out.split("\n").filter((l) => re.test(l)).pop() ?? "";
+
+async function rpc<T>(method: string, params: unknown[]): Promise<T> {
+  const r = await (await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json();
+  if (r.error) throw new Error(`${method}: ${JSON.stringify(r.error)}`);
+  return r.result as T;
+}
+
+// ───────────── 이 시험만의 중계 서버 ─────────────
+
+let relay: ChildProcess | null = null;
+async function relayUp(): Promise<boolean> {
+  try { return (await fetch(`${RELAY_URL}/api/issuers`)).ok; } catch { return false; }
+}
+async function startRelay() {
+  relay = spawn(join(ROOT, "node_modules", ".bin", "tsx"), [join(import.meta.dirname, "relay-e2e.ts")], {
+    cwd: ROOT, env: { ...process.env, PORT: String(RELAY_PORT), RPC_URL: RPC, E2E_RELAY_DATA: RELAY_DATA }, stdio: ["ignore", "ignore", "inherit"],
+  });
+  for (let i = 0; i < 120; i++) { if (await relayUp()) return; await new Promise((r) => setTimeout(r, 500)); }
+  throw new Error("이 시험의 중계 서버가 켜지지 않음");
+}
+async function stopRelay() {
+  const p = relay;
+  relay = null;
+  if (p && p.exitCode === null) {
+    const exited = new Promise((r) => p.once("exit", r));
+    p.kill("SIGTERM");
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 8000))]);
+    if (p.exitCode === null) p.kill("SIGKILL");
+  }
+  for (let i = 0; i < 40 && (await relayUp()); i++) await new Promise((r) => setTimeout(r, 250));
+  expect(await relayUp(), "중계 서버가 꺼지지 않음").toBe(false);
+}
+
+// ───────────── 화면 읽기 ─────────────
+
+/** SCR-02 한 항목의 요약 카드와 주기 띠 */
+async function itemNumbers(page: Page, item: number) {
+  const card = page.locator(`[data-testid="summary-card"][data-item="${item}"]`);
+  await expect(card).toBeVisible();
+  const strip = page.locator(`[data-testid="period-strip"][data-item="${item}"]`);
+  return {
+    ended: Number((await card.getByTestId("summary-ended").innerText()).trim()),
+    count: Number((await card.getByTestId("summary-count").innerText()).trim()),
+    cells: await strip.getByTestId("period-cell").count(),
+    filled: await strip.locator('[data-testid="period-cell"][data-status="기록됨"]').count(),
+  };
+}
+/** 1-2: 카드의 기록 수 = 띠의 채운 칸 수, 카드의 끝난 주기 수 = 띠의 전체 칸 수 */
+function expectConsistent(n: Awaited<ReturnType<typeof itemNumbers>>) {
+  expect(n.filled, "카드의 기록 수와 띠의 채운 칸 수").toBe(n.count);
+  expect(n.cells, "카드의 끝난 주기 수와 띠의 전체 칸 수").toBe(n.ended);
+}
+/** SCR-02를 다시 열어 조건이 맞을 때까지 (서버의 10초 임시 저장, D-41) */
+async function reopenUntil(page: Page, path: string, ok: (p: Page) => Promise<boolean>, what: string, timeoutMs = 60_000) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    await page.goto(path);
+    await expect(page.getByTestId("summary-card").first()).toBeVisible();
+    if (await ok(page)) return;
+    if (Date.now() > end) throw new Error(`${what}: ${timeoutMs / 1000}초 안에 화면에 보이지 않음`);
+    await page.waitForTimeout(3000);
+  }
+}
+
+// ───────────── 준비 ─────────────
+
+test.beforeAll(async () => {
+  test.setTimeout(5 * 60_000);
+  // 시험용 원본의 금액이 audit:chain의 찾는 값(scripts/lib/demo-data.ts)에 모두 있어야 함 (한곳에 모음, D-58)
+  for (const f of [DEPOSIT, DEPOSIT_EDITED]) {
+    const nums = (readFileSync(f, "utf8").match(/\b\d{5,}\b/g) ?? []).map(Number);
+    for (const n of nums) expect(E2E_FIXTURE_AMOUNTS, `${f}의 금액 ${n}이 demo-data.ts의 E2E_FIXTURE_AMOUNTS에 없음`).toContain(n);
+  }
+  // holder-1의 seed 자산 (1-1, demo:upload의 대상과 같음)
+  const addrs = JSON.parse(readFileSync(join(ROOT, process.env.ADDRESSES_FILE ?? "addresses.localnet.json"), "utf8"));
+  const a = DEMO_ASSETS[0];
+  st.asset = await assetPda(toAddress(addrs.program), toAddress(await keyAddress(a.holder)), idHash(a.assetType, a.rawId));
+  expect(await rpc("getAccountInfo", [st.asset, { encoding: "base64" }]), `holder-1의 seed 자산 ${st.asset}이 체인에 없음 (pnpm seed 먼저)`).toBeTruthy();
+  // 이 시험만의 중계 서버를 빈 저장소로 켬. 보유자 이름은 seed와 같게 넣음(화면은 체인의 이름 해시와 맞을 때만 보임, D-49)
+  rmSync(RELAY_DATA, { recursive: true, force: true });
+  rmSync(RAW_VIDEO, { recursive: true, force: true });
+  if (await relayUp()) throw new Error(`${RELAY_URL}에 이미 다른 서버가 있음`);
+  await startRelay();
+  const admin = await relayToken("admin");
+  for (const [k, n] of [["holder-1", "모의 선사 A"], ["holder-2", "모의 선사 B"], ["holder-3", "모의 선사 C"]] as const) {
+    expect((await relayCall("POST", "/api/issuers", admin, { pubkey: await keyAddress(k), name: n })).status).toBe(200);
+  }
+});
+test.afterAll(async () => { await stopRelay().catch(() => {}); });
+
+// ───────────── E2E-01 장면 1. 쌓인다 ─────────────
+
+test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", async ({ browser }) => {
+  const [ctx, page] = await newWindow(browser);
+  let passed = false;
+  try {
+    const A = st.asset!;
+    // 준비가 끝난 뒤의 첫 확인: SCR-01 아래쪽 모의 띠
+    await page.goto("/");
+    await check(page);
+    await caption(page, "장면 1. 쌓인다 — 실적이 상품화 전부터 시각과 함께 쌓인다", ["시험용 체인(내 컴퓨터) · 모의 자료 · 시험용 지갑(실제 지갑 앱의 승인 창 대신)"], 3500);
+
+    // TC-QRY-01의 나머지: 종류+식별값, 주소로도 같은 자산을 찾고, 식별값은 서버로 보내지 않음
+    const sent: string[] = [];
+    page.on("request", (r) => sent.push(`${r.url()} ${r.postData() ?? ""}`));
+    await page.getByTestId("search-input").fill(DEMO_ASSETS[0].rawId);
+    await page.getByTestId("search-type").selectOption("1");
+    await page.getByTestId("search-submit").click();
+    await expect(page.getByTestId("asset-row")).toHaveCount(1);
+    await expect(page.getByTestId("asset-row")).toHaveAttribute("data-asset", A);
+    await check(page);
+    await page.goto("/");
+    await page.getByTestId("search-input").fill(A);
+    await page.getByTestId("search-submit").click();
+    await expect(page).toHaveURL(new RegExp(`/asset/${A}`));
+    await expect(page.getByTestId("summary-card").first()).toBeVisible();
+    const raw = DEMO_ASSETS[0].rawId;
+    for (const s of sent) for (const v of [raw, raw.toLowerCase(), raw.replace(/-/g, "")]) expect(s.includes(v), `서버로 간 요청에 식별값: ${s.slice(0, 120)}`).toBe(false);
+
+    // 1-1 입력 칸을 비우고 종류만 고름 → 목록 → holder-1의 자산 줄 → SCR-02
+    await page.goto("/");
+    await page.getByTestId("search-type").selectOption("1");
+    await expect(page.locator(`[data-testid="asset-row"][data-asset="${A}"]`)).toBeVisible();
+    expect(await page.getByTestId("asset-row").count()).toBeGreaterThanOrEqual(DEMO_ASSETS.length);
+    await check(page);
+    await caption(page, "1-1 자산 종류만 골라 목록을 봄 → 모의 선사 A의 자산을 누름", [], 2200);
+    await page.locator(`[data-testid="asset-row"][data-asset="${A}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/asset/${A}`));
+
+    // 1-2 가동 항목의 요약 카드와 주기 띠가 서로 맞음
+    const n0 = await itemNumbers(page, ITEM_OPERATION);
+    expectConsistent(n0);
+    await check(page);
+    await page.locator(`[data-testid="period-strip"][data-item="${ITEM_OPERATION}"]`).scrollIntoViewIfNeeded();
+    await caption(page, `1-2 가동: 끝난 주기 ${n0.ended}개 = 띠의 칸 ${n0.cells}칸, 기록 ${n0.count}건 = 채운 칸 ${n0.filled}칸`, [], 3000);
+
+    // 1-3 demo:upload를 한 주기 돌린 뒤 다시 읽음: 가동의 채운 칸 +1, 기록 수 +1
+    await caption(page, "1-3 터미널: pnpm demo:upload --once", ["holder-1이 다음 가동 주기가 끝나면 그 주기의 기록을 서명해 올림 (주기 60초, 끝날 때까지 기다림)"], 0);
+    const up = await pnpm(["demo:upload", "--once"]);
+    expect(up.code, up.out).toBe(0);
+    const m = up.out.match(/\[올림\]\s+주기 (\d+) → 기록 (\w+) 거래 (\w+)/);
+    expect(m, up.out).toBeTruthy();
+    st.op13 = { period: Number(m![1]), record: m![2], signature: m![3] };
+    await caption(page, "1-3 터미널 출력", [lastLine(up.out, /\[올림\]/)], 3000);
+    await reopenUntil(page, `/asset/${A}`, async (p) => (await itemNumbers(p, ITEM_OPERATION)).count === n0.count + 1, "1-3 가동 기록 수 +1");
+    const n1 = await itemNumbers(page, ITEM_OPERATION);
+    expect(n1.count).toBe(n0.count + 1);
+    expect(n1.filled).toBe(n0.filled + 1);
+    expectConsistent(n1);
+    await expect(page.locator(`[data-testid="period-strip"][data-item="${ITEM_OPERATION}"] [data-testid="period-cell"][data-period="${st.op13.period}"]`)).toHaveAttribute("data-status", "기록됨");
+    await check(page);
+    await page.locator(`[data-testid="period-strip"][data-item="${ITEM_OPERATION}"]`).scrollIntoViewIfNeeded();
+    await caption(page, `1-3 가동 주기 ${st.op13.period}의 칸이 채워짐: 기록 ${n0.count} → ${n1.count}건`, [], 3000);
+    const pay0 = await itemNumbers(page, ITEM_PAYMENT);
+
+    // 1-4 시험용 지갑(holder-1)으로 SCR-05: 같은 자산의 입금 항목, 방금 끝난 주기, deposit.csv
+    // TC-REC-07의 "서버로 간 요청 어디에도 원본과 묶음이 없음": 이 화면에서 브라우저가 보낸 요청의 본문을 모두 모음
+    const bodies: string[] = [];
+    page.on("request", (r) => { const b = r.postDataBuffer(); if (b) bodies.push(b.toString("latin1")); });
+    await open(page, "/holder/upload", "holder-1");
+    await page.getByTestId("upload-asset-select").selectOption(A);
+    await page.getByTestId("upload-item-select").selectOption(String(ITEM_PAYMENT));
+    await expect(page.getByTestId("upload-period-select")).toBeVisible();
+    const options = (await page.getByTestId("period-option").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-period")))));
+    expect(options.length).toBeGreaterThan(0);
+    st.payPeriod = Math.max(...options);
+    await page.getByTestId("upload-period-select").selectOption(String(st.payPeriod));
+    await page.getByTestId("upload-file").setInputFiles(DEPOSIT);
+    await expect(page.getByTestId("bundle-step")).toBeVisible();
+    // 〔정의서를 따름, B-2〕 증빙 묶음을 내려받기 전에는 서명으로 넘어갈 수 없음 (TC-REC-07)
+    await expect(page.getByTestId("upload-sign")).toBeDisabled();
+    await expect(page.getByTestId("confirm-values")).toHaveCount(0);
+    await check(page);
+    await page.getByTestId("bundle-step").scrollIntoViewIfNeeded();
+    await caption(page, "1-4 원본 deposit.csv를 넣음 → 브라우저가 소금을 만들고 지문(해시)을 계산", ["증빙 묶음(원본+소금)을 내려받아야 서명으로 넘어감 (정의서대로: 서명 전에 내려받음)"], 3200);
+    const dl = await downloadBytes(page, () => page.getByTestId("bundle-download").click());
+    const bundle = parseBundle(new Uint8Array(dl.bytes));
+    expect(bundle.manifest.entries).toHaveLength(1);
+    const e = bundle.manifest.entries[0];
+    expect(Buffer.compare(Buffer.from(bundle.files.get(e.nonce)!), readFileSync(DEPOSIT)), "묶음 안의 원본이 deposit.csv와 같음").toBe(0);
+    expect(e.fileName).toBe("deposit.csv");
+    expect(e.asset).toBe(A);
+    expect(e.item).toBe(ITEM_PAYMENT);
+    expect(e.period).toBe(st.payPeriod);
+    await expect(page.getByTestId("bundle-salt")).toHaveAttribute("data-value", e.salt);
+    await expect(page.getByTestId("bundle-nonce")).toHaveAttribute("data-value", e.nonce);
+    st.salt = e.salt;
+    st.docHash = toHex(docHash(fromHex(e.salt), readFileSync(DEPOSIT)));
+    expect(e.docHash).toBe(st.docHash);
+    // 확인 단계: 체인에 올라갈 값 전체
+    const cv = page.getByTestId("confirm-values");
+    await expect(cv).toBeVisible();
+    await expect(page.getByTestId("confirm-dochash")).toHaveText(st.docHash);
+    for (const label of ["자산", "항목 (양식)", "약속 판", "주기 번호", "정정 순번", "원본 해시", "정정 사유", "자료 71바이트", "고유 번호", "기록 주소", "발급 권한", "서명자 (나)", "만료", "수수료 납부자"]) {
+      await expect(cv.locator("th", { hasText: label }).first()).toBeVisible();
+    }
+    await expect(cv).toContainText(A);
+    await expect(cv).toContainText(e.nonce);
+    await expect(cv).toContainText(await keyAddress("holder-1"));
+    await expect(cv).toContainText(FEE_PAYER);
+    await expect(page.getByTestId("upload-sign")).toBeEnabled();
+    await check(page);
+    await cv.scrollIntoViewIfNeeded();
+    await caption(page, "1-4 확인 단계: 체인에 올라갈 값 전체 (원본 해시, 고유 번호, 기록 주소, 서명자, 수수료 납부자)", ["원본·금액은 체인에 가지 않고 해시만 감"], 3500);
+
+    // 1-5 서명: "서명 기다림, 전송함, 확정됨"이 차례로, 결과에 기록 주소와 거래 번호
+    await page.evaluate(() => {
+      const w = window as unknown as { __steps: string[] };
+      w.__steps = [];
+      const push = () => {
+        const s = document.querySelector('[data-testid="tx-progress"]')?.getAttribute("data-step");
+        if (s && w.__steps[w.__steps.length - 1] !== s) w.__steps.push(s);
+      };
+      new MutationObserver(push).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-step"] });
+    });
+    await page.getByTestId("upload-sign").click();
+    await expect(page.getByTestId("upload-result")).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByTestId("tx-progress")).toHaveAttribute("data-step", "confirmed");
+    const steps = await page.evaluate(() => (window as unknown as { __steps: string[] }).__steps);
+    expect(steps.filter((s) => ["signing", "sent", "confirmed"].includes(s))).toEqual(["signing", "sent", "confirmed"]);
+    st.rec15 = (await page.getByTestId("upload-result").getAttribute("data-record"))!;
+    st.sig15 = (await page.getByTestId("upload-result").getAttribute("data-signature"))!;
+    expect(st.rec15).toBeTruthy();
+    expect(st.sig15, "결과에 거래 번호").toBeTruthy();
+    // TC-REC-04: 수수료 납부자(거래의 첫 서명자)는 서버, 보유자는 서명만 함. 체인의 거래를 직접 읽어 확인
+    const txr = await rpc<{ meta: { err: unknown }; transaction: { message: { accountKeys: string[]; header: { numRequiredSignatures: number } } } }>(
+      "getTransaction", [st.sig15, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 0 }]);
+    expect(txr.meta.err).toBeNull();
+    const signers = txr.transaction.message.accountKeys.slice(0, txr.transaction.message.header.numRequiredSignatures);
+    expect(signers[0], "수수료 납부자 = 서버").toBe(FEE_PAYER);
+    expect(signers).toContain(await keyAddress("holder-1"));
+    await check(page);
+    await page.getByTestId("upload-result").scrollIntoViewIfNeeded();
+    await caption(page, "1-5 서명 기다림 → 전송함 → 확정됨. 결과에 기록 주소와 거래 번호", [`체인의 거래: 수수료 납부자 ${FEE_PAYER.slice(0, 4)}…${FEE_PAYER.slice(-4)}(서버), 서명자에 holder-1`], 3500);
+
+    {
+      const file = readFileSync(DEPOSIT);
+      const needles = [file.toString("latin1"), file.toString("base64").slice(0, 40), "용선료", "manifest.json", "ppr-bundle", "PK\u0003\u0004", "deposit.csv"]
+        .map((n) => Buffer.from(n, n === "용선료" ? "utf8" : "latin1").toString("latin1"));
+      expect(bodies.length, "서명한 거래를 서버로 보냄").toBeGreaterThan(0);
+      for (const b of bodies) for (const n of needles) expect(b.includes(n), `서버로 간 요청 본문에 원본·묶음의 흔적 (${n.slice(0, 20)})`).toBe(false);
+    }
+
+    // 1-6 SCR-02로 돌아감: 입금 기록 수 +1. 기록 이력의 탐색기 링크가 그 거래로 감 (TC-QRY-02)
+    await reopenUntil(page, `/asset/${A}`, async (p) => (await itemNumbers(p, ITEM_PAYMENT)).count === pay0.count + 1, "1-6 입금 기록 수 +1");
+    const pay1 = await itemNumbers(page, ITEM_PAYMENT);
+    expect(pay1.count).toBe(pay0.count + 1);
+    expectConsistent(pay1);
+    const hist = page.locator(`[data-testid="history-row"][data-item="${ITEM_PAYMENT}"][data-period="${st.payPeriod}"]`);
+    await expect(hist).toBeVisible();
+    await expect(hist.getByTestId("history-explorer-link")).toHaveAttribute("href", new RegExp(`/tx/${st.sig15}`));
+    await check(page);
+    await page.locator(`[data-testid="summary-card"][data-item="${ITEM_PAYMENT}"]`).scrollIntoViewIfNeeded();
+    await caption(page, `1-6 입금 기록 ${pay0.count} → ${pay1.count}건`, [], 3000);
+    // 6번 탭 3.3절: 거래 번호를 결과에 적을 수 있게 출력
+    console.log(`[E2E-01] 자산 ${A} · 1-3 가동 주기 ${st.op13.period} 기록 ${st.op13.record} 거래 ${st.op13.signature} · 1-5 입금 주기 ${st.payPeriod} 기록 ${st.rec15} 거래 ${st.sig15}`);
+    passed = true;
+  } finally {
+    await closeWindow(ctx, page, "1-장면1-쌓인다", passed);
+  }
+});
+
+// ───────────── E2E-02 장면 2. 한 주기에 한 건 ─────────────
+
+test("E2E-02 장면 2. 한 주기에 한 건 (TC-REC-02, TC-REC-03, TC-JDG-02)", async ({ browser }) => {
+  test.skip(!st.rec15 || !st.op13, "앞 단계(E2E-01)가 끝나지 않음");
+  const [ctx, page] = await newWindow(browser);
+  let passed = false;
+  try {
+    const A = st.asset!;
+    // 2-1 SCR-05에서 같은 자산과 입금 항목을 다시 고름: 1-5의 주기가 목록에 없음
+    await open(page, "/holder/upload", "holder-1");
+    await caption(page, "장면 2. 한 주기에 한 건 — 한 번 올린 기록을 다른 값으로 바꿔 올릴 수 없고, 남의 자산에 끼워 넣을 수 없다", [], 3500);
+    await page.getByTestId("upload-asset-select").selectOption(A);
+    await page.getByTestId("upload-item-select").selectOption(String(ITEM_PAYMENT));
+    await expect(page.getByTestId("upload-period-select").or(page.getByText("올릴 수 있는 주기가 없습니다"))).toBeVisible();
+    await expect(page.locator(`[data-testid="period-option"][data-period="${st.payPeriod}"]`)).toHaveCount(0);
+    await check(page);
+    await caption(page, `2-1 입금 주기 목록에 1-5에서 올린 주기 ${st.payPeriod}이 없음 (화면에서는 고를 수 없음)`, [], 3000);
+
+    // 2-2 전: 1-3의 가동 기록을 SCR-03에서 열어 원본 해시를 읽어 둠 (〔D-33〕 --scene2의 대상은 가동)
+    await page.goto(`/record/${st.op13!.record}`);
+    const dh = page.getByTestId("record-dochash");
+    await expect(dh).toHaveAttribute("data-value", /^[0-9a-f]{64}$/);
+    const before = (await dh.getAttribute("data-value"))!;
+    await check(page);
+    // 2-3·2-4 전: SCR-02의 가동 기록 수와 띠
+    await page.goto(`/asset/${A}`);
+    const n0 = await itemNumbers(page, ITEM_OPERATION);
+    const rule04Before = await page.locator('[data-testid="out-of-rule"][data-rule="RULE-04"]').count();
+
+    // 2-2~2-4 화면에서 고를 수 없으므로 스크립트로 (7번 탭 B.3 장면 2)
+    await caption(page, "2-2~2-4 터미널: pnpm demo:upload --scene2", ["① 같은 주기를 다른 값으로 다시 올림 ② 등록되지 않은 열쇠로 올림 ③ holder-2의 열쇠로 holder-1의 자산에 올림"], 0);
+    const s2 = await pnpm(["demo:upload", "--scene2"]);
+    expect(s2.code, s2.out).toBe(0);
+    expect(s2.out).toContain("요약: 장면 2 기대대로");
+    const r1 = s2.out.match(/① \[거부됨\][^\n]*\n\s*기록 (\w+)의 원본 해시 ([0-9a-f]{64}) \(처음 값 그대로: 예\)/);
+    expect(r1, s2.out).toBeTruthy();
+    expect(s2.out).toMatch(/② \[거부됨\][^\n]*\n\s*기록 계정이 생겼는가: 아니오/);
+    const r3 = s2.out.match(/③ \[올라감\][^\n]*기록 (\w+) 거래 (\w+)/);
+    expect(r3, s2.out).toBeTruthy();
+    st.scene2 = { record1: r1![1], hash1: r1![2], record3: r3![1] };
+    expect(st.scene2.record1, "①이 다시 올린 주기 = 1-3에서 올린 가동 주기").toBe(st.op13!.record);
+    await caption(page, "2-2~2-4 터미널 출력", [
+      lastLine(s2.out, /① \[/).replace(/: Error.*$/, ": 거부").slice(0, 150),
+      lastLine(s2.out, /처음 값 그대로/).slice(0, 150),
+      lastLine(s2.out, /② \[/).slice(0, 150),
+      lastLine(s2.out, /③ \[/).slice(0, 150),
+    ], 5000);
+
+    // 2-2 SCR-03에서 그 주기의 기록을 열면 원본 해시가 처음 값 그대로
+    await page.goto(`/record/${st.op13!.record}`);
+    await expect(page.getByTestId("record-dochash")).toHaveAttribute("data-value", before);
+    expect(st.scene2.hash1).toBe(before);
+    await check(page);
+    await caption(page, "2-2 다시 올리기는 거부됨. 기록 상세의 원본 해시가 처음 값 그대로", [], 3000);
+
+    // 2-3 등록되지 않은 열쇠: 거부, 기록 수 그대로 / 2-4 holder-2의 기록: 규칙 밖 RULE-04로 보이고, 가동의 기록 수와 띠는 그대로
+    const rec3 = st.scene2.record3;
+    await reopenUntil(page, `/asset/${A}`, async (p) => (await p.locator(`[data-testid="out-of-rule"] a[href="/record/${rec3}"]`).count()) === 1, "2-4 규칙 밖 기록");
+    const n1 = await itemNumbers(page, ITEM_OPERATION);
+    expect(n1.count, "가동 기록 수 그대로").toBe(n0.count);
+    expect(n1.filled, "주기 띠의 채운 칸 그대로").toBe(n0.filled);
+    expectConsistent(n1);
+    await page.getByTestId("out-of-rule-summary").click();
+    const row = page.locator('[data-testid="out-of-rule"]').filter({ has: page.locator(`a[href="/record/${rec3}"]`) });
+    await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute("data-rule", "RULE-04");
+    expect(await page.locator('[data-testid="out-of-rule"][data-rule="RULE-04"]').count()).toBe(rule04Before + 1);
+    await check(page);
+    await row.scrollIntoViewIfNeeded();
+    // TC-QRY-02: 유효한 기록과 규칙 밖 기록이 섞인 이 자산에서 기록 이력이 요약과 맞고, 기록마다 탐색기 링크가 그 기록을 만든 거래로 감
+    for (const item of [ITEM_OPERATION, ITEM_PAYMENT]) {
+      const n = await itemNumbers(page, item);
+      const rows = page.locator(`[data-testid="history-row"][data-item="${item}"]`).filter({ has: page.getByTestId("history-explorer-link") });
+      await expect(rows).toHaveCount(n.count);
+      await expect.poll(async () => (await rows.getByTestId("history-explorer-link").evaluateAll((els) => els.map((e) => e.getAttribute("href") ?? "")))
+        .every((h) => /\/tx\/\w+/.test(h)), { timeout: 60_000 }).toBe(true);
+      for (const r of await rows.all()) {
+        const rec = (await r.locator('a[href^="/record/"]').getAttribute("href"))!.replace("/record/", "");
+        const sig = (await r.getByTestId("history-explorer-link").getAttribute("href"))!.match(/\/tx\/(\w+)/)![1];
+        const t = await rpc<{ transaction: { message: { accountKeys: string[] } } }>("getTransaction", [sig, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 0 }]);
+        expect(t.transaction.message.accountKeys, `탐색기 링크의 거래 ${sig}가 기록 ${rec}을 만든 거래`).toContain(rec);
+      }
+    }
+    console.log(`[E2E-02] ① 다시 올리기 거부 대상 ${st.scene2.record1} (원본 해시 그대로 ${before.slice(0, 8)}…) · ③ 규칙 밖(RULE-04) 기록 ${rec3} 거래 ${r3![2]}`);
+    await caption(page, "2-4 남의 자산에 올린 기록은 체인에는 있지만 \"규칙 밖 (RULE-04)\"로 보이고 기록 수에 들지 않음", [`가동 기록 수 ${n0.count} → ${n1.count}건 (그대로)`], 3500);
+    passed = true;
+  } finally {
+    await closeWindow(ctx, page, "2-장면2-한-주기에-한-건", passed);
+  }
+});
+
+// ───────────── E2E-05 장면 5. 찾아서 접촉한다 (E2E-02 다음, E2E-03 앞) ─────────────
+
+test("E2E-05 장면 5. 찾아서 접촉한다 (TC-CON-01)", async ({ browser }) => {
+  test.skip(!st.rec15, "앞 단계가 끝나지 않음");
+  // 브라우저 창 둘: 열람자(증권사) 지갑, 보유자 지갑. 두 창을 함께 열어 두 영상의 시각을 맞춤
+  const [vctx, viewer] = await newWindow(browser);
+  const [hctx, holder] = await newWindow(browser);
+  let passed = false;
+  try {
+    const A = st.asset!;
+    const memo = `모의 증권사 실사팀입니다. 입금 기록을 보고 연락드립니다 (${RUN})`;
+    const contact = `모의 선사 A 자금팀 · 연락은 플랫폼 밖에서 (${RUN})`;
+    await holder.goto("/");
+    await caption(holder, "장면 5 · 보유자 창 (모의 선사 A, 시험용 지갑 holder-1)", ["열람자 창이 요청을 보낼 때까지 기다림"], 0);
+
+    // 5-1 열람자 창: SCR-01 종류만 → 같은 자산의 줄 → SCR-02에 접촉 요청 버튼
+    await open(viewer, "/", "viewer-1");
+    await caption(viewer, "장면 5. 찾아서 접촉한다 — 증권사(열람자 지갑 viewer-1) 창", [], 3000);
+    await viewer.getByTestId("search-type").selectOption("1");
+    await viewer.locator(`[data-testid="asset-row"][data-asset="${A}"]`).click();
+    await expect(viewer).toHaveURL(new RegExp(`/asset/${A}`));
+    await expect(viewer.getByTestId("contact-request-button")).toBeVisible();
+    await check(viewer);
+    // 5-2 메모를 적고 보냄. "원본을 전달함으로 받기"는 고르지 않음
+    await viewer.getByTestId("contact-request-memo").fill(memo);
+    await expect(viewer.getByTestId("contact-request-handoff")).not.toBeChecked();
+    await viewer.getByTestId("contact-request-memo").scrollIntoViewIfNeeded();
+    await caption(viewer, "5-2 메모를 적고 접촉 요청 (전달함으로 받기는 고르지 않음)", [], 2500);
+    await viewer.getByTestId("contact-request-button").click();
+    await expect(viewer.getByTestId("contact-request-sent")).toContainText("요청을 보냈습니다");
+    await check(viewer);
+    await viewer.getByTestId("nav-viewer-requests").click();
+    const vrow = viewer.locator(`[data-testid="request-row"][data-asset="${A}"]`).first();
+    await expect(vrow).toHaveAttribute("data-status", "pending");
+    const reqId = await vrow.getAttribute("data-request-id");
+    await check(viewer);
+    await caption(viewer, "5-2 내 접촉 요청(SCR-08)에 \"대기\"", [], 2500);
+
+    // 5-3 보유자 창: SCR-06에 대기로, 요청한 지갑과 메모가 같음
+    await uncaption(holder);
+    await open(holder, "/holder/requests", "holder-1");
+    const hrow = holder.locator(`[data-testid="request-row"][data-request-id="${reqId}"]`);
+    await expect(hrow).toHaveAttribute("data-status", "pending");
+    await expect(hrow).toHaveAttribute("data-requester", await keyAddress("viewer-1"));
+    await expect(hrow.getByTestId("request-memo")).toHaveText(memo);
+    await check(holder);
+    await caption(holder, "5-3 보유자의 접촉 요청함(SCR-06)에 같은 요청이 \"대기\"로, 요청한 지갑과 메모가 같음", [], 3000);
+    // 5-4 연락 방법을 적고 승인
+    await hrow.getByTestId("request-contact-input").fill(contact);
+    await hrow.getByTestId("request-approve").click();
+    await hrow.getByTestId("request-approve-confirm").click();
+    await expect(holder.locator(`[data-testid="request-row"][data-request-id="${reqId}"]`)).toHaveAttribute("data-status", "approved");
+    await check(holder);
+    await caption(holder, "5-4 연락 방법을 적고 승인 → \"승인됨\"", [], 2500);
+
+    // 5-5 열람자 창: "승인됨"과 연락 방법이 글자 그대로
+    await open(viewer, "/viewer/requests", "viewer-1");
+    const vrow2 = viewer.locator(`[data-testid="request-row"][data-request-id="${reqId}"]`);
+    await expect(vrow2).toHaveAttribute("data-status", "approved");
+    await expect(vrow2.getByTestId("request-contact")).toHaveText(contact);
+    await check(viewer);
+    await caption(viewer, "5-5 증권사 화면에 \"승인됨\"과 연락 방법이 글자 그대로", [], 3000);
+
+    // 5-6 요청을 보내지 않은 셋째 지갑(viewer-2)의 표로 API-07: 그 요청과 연락 방법이 응답에 없음
+    const v2 = await relayToken("viewer-2");
+    const third = await relayCall("GET", "/api/contact-requests?role=viewer", v2);
+    expect(third.status).toBe(200);
+    expect((third.json.requests as { id: number }[]).some((r) => String(r.id) === reqId)).toBe(false);
+    expect(JSON.stringify(third.json).includes(contact)).toBe(false);
+    const thirdH = await relayCall("GET", "/api/contact-requests?role=holder", v2);
+    expect(JSON.stringify(thirdH.json).includes(contact)).toBe(false);
+
+    // 5-7 audit:server: 서버의 저장소와 데이터베이스에 원본과 증빙 묶음이 없음 (이 시험의 서버 저장소와 함께 쓰는 서버 저장소)
+    const au = await pnpm(["audit:server", "--dir", RELAY_DATA]);
+    expect(au.code, au.out).toBe(0);
+    const au2 = await pnpm(["audit:server"]);
+    expect(au2.code, au2.out).toBe(0);
+    console.log(`[E2E-05] 요청 ${reqId} · audit:server(이 시험의 서버) ${lastLine(au.out, /^요약/)} · (함께 쓰는 서버) ${lastLine(au2.out, /^요약/)}`);
+    await caption(viewer, "5-6 다른 지갑(viewer-2)으로 물으면 이 요청과 연락 방법이 응답에 없음", [
+      "5-7 터미널: pnpm audit:server",
+      lastLine(au.out, /^요약/), `(함께 쓰는 서버) ${lastLine(au2.out, /^요약/)}`,
+    ], 4500);
+    passed = true;
+  } finally {
+    await closeWindow(vctx, viewer, "3-장면5-찾아서-접촉한다-증권사-창", passed);
+    await closeWindow(hctx, holder, "3-장면5-찾아서-접촉한다-보유자-창", passed);
+  }
+});
+
+// ───────────── E2E-03 장면 3. 고칠 수 없다 ─────────────
+
+test("E2E-03 장면 3. 고칠 수 없다 (TC-VFY-01, TC-VFY-02)", async ({ browser }) => {
+  test.skip(!st.rec15 || !st.salt, "앞 단계가 끝나지 않음");
+  const [ctx, page] = await newWindow(browser);
+  let passed = false;
+  try {
+    // 3-1 1-5의 기록을 SCR-03에서 열고 deposit.csv와 묶음의 소금
+    await page.goto(`/record/${st.rec15}`);
+    await expect(page.getByTestId("record-dochash")).toHaveAttribute("data-value", st.docHash!); // TC-REC-01: 내용이 보낸 값과 같음
+    await expect(page.getByTestId("record-signer-name")).toHaveText("모의 선사 A");
+    await check(page);
+    await caption(page, "장면 3. 고칠 수 없다 — 체인에는 해시만 있지만 원본의 변조는 잡힌다", ["증권사가 건네받은 원본(deposit.csv)과 증빙 묶음의 소금을 넣음. 계산은 이 브라우저 안에서만"], 3500);
+    await page.getByTestId("verify-file").setInputFiles(DEPOSIT);
+    await page.getByTestId("verify-salt").fill(st.salt!);
+    await expect(page.getByTestId("verify-result")).toHaveAttribute("data-result", "일치");
+    await expect(page.getByTestId("match-disclaimer")).toHaveText("이 파일이 기록 당시의 그 파일이라는 뜻이고, 파일의 내용이 사실이라는 뜻은 아닙니다");
+    await check(page);
+    await page.getByTestId("verify-result").scrollIntoViewIfNeeded();
+    await caption(page, "3-1 \"일치\" (옆에 \"내용이 사실이라는 뜻은 아님\" 문장이 늘 함께 보임)", [], 3000);
+    // 3-2 숫자 하나를 고친 deposit-edited.csv, 같은 소금
+    await page.getByTestId("verify-file").setInputFiles(DEPOSIT_EDITED);
+    await expect(page.getByTestId("verify-result")).toHaveAttribute("data-result", "불일치");
+    await check(page);
+    await caption(page, "3-2 입금액 숫자 한 자리를 고친 deposit-edited.csv → \"불일치\"", ["8,760,000 → 8,790,000"], 3000);
+    // 3-3 deposit.csv 그대로, 소금만 다른 값
+    await page.getByTestId("verify-file").setInputFiles(DEPOSIT);
+    await expect(page.getByTestId("verify-result")).toHaveAttribute("data-result", "일치");
+    const otherSalt = st.salt!.slice(0, -1) + (st.salt!.endsWith("0") ? "1" : "0");
+    await page.getByTestId("verify-salt").fill(otherSalt);
+    await expect(page.getByTestId("verify-result")).toHaveAttribute("data-result", "불일치");
+    await check(page);
+    await caption(page, "3-3 파일은 그대로, 소금의 마지막 한 자리만 바꿈 → \"불일치\"", [], 3000);
+    passed = true;
+  } finally {
+    await closeWindow(ctx, page, "4-장면3-고칠-수-없다", passed);
+  }
+});
+
+// ───────────── E2E-04 장면 4. 저희를 믿지 않아도 된다 ─────────────
+
+test("E2E-04 장면 4. 저희를 믿지 않아도 된다 (TC-JDG-10, TC-VFY-03, TC-QRY-02, TC-N-01)", async ({ browser }) => {
+  test.skip(!st.rec15 || !st.sig15, "앞 단계가 끝나지 않음");
+  const [ctx, page] = await newWindow(browser);
+  let passed = false;
+  try {
+    const A = st.asset!;
+    // 4-1 SCR-02를 연 채로 중계 서버를 끔
+    await page.goto(`/asset/${A}`);
+    await expect(page.getByTestId("summary-card").first()).toBeVisible();
+    const cardsBefore = await page.getByTestId("summary-card").allInnerTexts();
+    await check(page);
+    await caption(page, "장면 4. 저희를 믿지 않아도 된다 — 운영자도 보유자도 기록을 고치거나 숫자를 꾸밀 수 없다", [], 3500);
+    await stopRelay();
+    await caption(page, "4-1 중계 서버를 껐음 (이 화면은 연 채로)", [], 2500);
+    // 4-2 "다시 계산": 브라우저가 체인을 직접 읽어 같은 계산 시각으로 다시 계산 → "같음", 화면의 숫자는 그대로
+    await page.getByTestId("recalc-button").click();
+    await expect(page.getByTestId("recalc-result")).toHaveAttribute("data-result", "same", { timeout: 90_000 });
+    expect(await page.getByTestId("summary-card").allInnerTexts()).toEqual(cardsBefore);
+    await check(page);
+    await caption(page, "4-2 \"체인에서 다시 계산\" → \"같음\". 서버 없이 이 브라우저가 체인만 읽어 같은 숫자를 얻음", [], 3500);
+    // 4-3 서버가 꺼진 채 /record/<주소>로 바로 들어가 같은 파일과 소금 → 기록 내용이 보이고 "일치"
+    await page.goto(`/record/${st.rec15}`);
+    await expect(page.getByTestId("server-down")).toBeVisible();
+    await expect(page.getByTestId("record-dochash")).toHaveAttribute("data-value", st.docHash!);
+    await page.getByTestId("verify-file").setInputFiles(DEPOSIT);
+    await page.getByTestId("verify-salt").fill(st.salt!);
+    await expect(page.getByTestId("verify-result")).toHaveAttribute("data-result", "일치");
+    await check(page);
+    // 4-4 탐색기 링크 (열지는 않음): 그 기록의 거래 번호가 들어 있음
+    const href = await page.getByTestId("explorer-link").getAttribute("href");
+    expect(href).toContain(`/tx/${st.sig15}`);
+    await page.getByTestId("explorer-link").scrollIntoViewIfNeeded();
+    await caption(page, "4-3 서버가 꺼진 채 기록 주소로 바로 들어가 대조 → \"일치\"", [`4-4 탐색기 링크에 이 기록의 거래 번호 ${st.sig15!.slice(0, 4)}…${st.sig15!.slice(-4)} (시험에서는 열지 않음)`], 3500);
+    // 4-5 서버를 다시 켜고 audit:chain: 회사 이름, 식별값, 금액이 하나도 없음
+    await startRelay();
+    const ac = await pnpm(["audit:chain"], 300_000);
+    expect(ac.code, ac.out).toBe(0);
+    expect(lastLine(ac.out, /^요약/)).toMatch(/발견 0건/);
+    await page.goto(`/asset/${A}`);
+    await expect(page.getByTestId("summary-card").first()).toBeVisible();
+    await expect(page.getByTestId("server-down")).toHaveCount(0);
+    await check(page);
+    console.log(`[E2E-04] audit:chain ${lastLine(ac.out, /^요약/)}`);
+    await caption(page, "4-5 서버를 다시 켜고 터미널: pnpm audit:chain (체인 계정 전부에서 회사 이름·식별값·금액 찾기)", [lastLine(ac.out, /^요약/)], 4500);
+    passed = true;
+  } finally {
+    if (!(await relayUp())) await startRelay().catch(() => {});
+    await closeWindow(ctx, page, "5-장면4-저희를-믿지-않아도-된다", passed);
+  }
+});

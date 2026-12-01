@@ -13,7 +13,8 @@
     "audit:chain": "tsx scripts/audit-chain.ts",
     "audit:server": "tsx scripts/audit-server.ts",
     "audit:repo": "tsx scripts/audit-repo.ts",
-    "test:speed": "vitest run --config tests/vitest.speed.config.ts"
+    "test:speed": "vitest run --config tests/vitest.speed.config.ts",
+    "e2e": "pnpm --filter @ppr/web e2e"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

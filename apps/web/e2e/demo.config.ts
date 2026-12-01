@@ -1,0 +1,58 @@
+// 시연 대본 통합 시험(7-3번 탭)의 설정. 명령은 저장소 맨 위에서 `pnpm e2e` (T-01).
+// - 화면: 이 설정이 next dev를 따로 띄운다(포트 3200, 시험용 지갑 NEXT_PUBLIC_TEST_WALLET=1, D-45). /api는 이 시험만의 중계 서버로 넘긴다.
+// - 중계 서버: demo.spec.ts가 relay-e2e.ts를 직접 켜고 끈다(장면 4의 "서버를 끔"). 함께 쓰는 서버(8787)는 건드리지 않는다.
+// - 체인: 함께 쓰는 시험용 체인(127.0.0.1:8899)과 그 위의 seed 자료를 쓴다. 체인을 끄거나 다시 띄우지 않는다.
+// - 영상(W11-1): 장면마다 브라우저 창(context)을 새로 만들어 recordVideo로 찍고 산출물/시연-영상/에 장면 번호로 저장한다(demo.spec.ts).
+//   글자가 투영기에서 읽히도록 창 크기는 1280×720이다(이 크기 그대로 찍음).
+import { join } from "node:path";
+import { defineConfig } from "@playwright/test";
+
+const ROOT = join(import.meta.dirname, "..", "..", "..");
+const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3200);
+const RELAY_PORT = Number(process.env.E2E_DEMO_RELAY_PORT ?? 8791);
+const RPC = process.env.E2E_RPC_URL ?? "http://127.0.0.1:8899";
+/** 서버 수수료 공개키 (keys/fee-payer.json). 화면의 빌드 설정값(D-46) */
+const FEE_PAYER = process.env.NEXT_PUBLIC_RELAY_FEE_PAYER ?? "Hghcts15Zr4T4TTXqdPqiUNyDeNuZhyE6ytqQd9cBP4x";
+
+// 시험 쪽(helpers.ts, demo.spec.ts)이 읽는 값. 일꾼 프로세스는 이 환경을 물려받는다.
+process.env.E2E_RELAY_URL = `http://127.0.0.1:${RELAY_PORT}`;
+process.env.E2E_DEMO_RELAY_PORT = String(RELAY_PORT);
+process.env.E2E_RPC_URL = RPC;
+process.env.E2E_ROOT = ROOT;
+
+export default defineConfig({
+  testDir: ".",
+  testMatch: /demo\.spec\.ts$/,
+  outputDir: join(import.meta.dirname, "out", "test-results"),
+  timeout: 15 * 60_000,
+  expect: { timeout: 45_000 },
+  workers: 1,
+  retries: 0,
+  reporter: [["list"]],
+  use: {
+    baseURL: `http://127.0.0.1:${WEB_PORT}`,
+    viewport: { width: 1280, height: 720 },
+    deviceScaleFactor: 1,
+    acceptDownloads: true,
+    actionTimeout: 45_000,
+    locale: "ko-KR",
+    timezoneId: "Asia/Seoul",
+    launchOptions: { slowMo: Number(process.env.E2E_SLOWMO ?? 120) },
+  },
+  webServer: {
+    command: `pnpm exec next dev -p ${WEB_PORT} -H 127.0.0.1`,
+    cwd: join(import.meta.dirname, ".."),
+    url: `http://127.0.0.1:${WEB_PORT}/`,
+    timeout: 180_000,
+    reuseExistingServer: false,
+    stdout: "ignore",
+    stderr: "pipe",
+    env: {
+      NEXT_PUBLIC_RPC_URL: RPC,
+      NEXT_PUBLIC_RELAY_FEE_PAYER: FEE_PAYER,
+      NEXT_PUBLIC_TEST_WALLET: "1",
+      RELAY_PROXY_URL: `http://127.0.0.1:${RELAY_PORT}`,
+      NEXT_TELEMETRY_DISABLED: "1",
+    },
+  },
+});
