@@ -14,21 +14,23 @@
 // 1-5에서 체인의 거래를 읽어 수수료 납부자가 서버이고 보유자가 서명했는지(TC-REC-04), 1-6에서 기록 이력의 탐색기 링크(TC-QRY-02).
 //
 // 영상(W11-1): 장면마다 브라우저 창을 새로 열어 찍고, 장면이 통과하면 산출물/시연-영상/에 발표 순서 번호를 붙여 저장한다.
-// 화면 아래쪽(모의 띠 바로 위)의 검은 띠는 시험이 넣은 자막이다("[시험 자막]"으로 시작). 터미널에서 돈 스크립트의 실제 출력 줄을 옮겨 보인다. 화면(제품)의 일부가 아니다.
+// 터미널 칸: 장면 안에서 시험이 실행한 명령(pnpm demo:upload, pnpm audit:server, pnpm audit:chain, 중계 서버 켜기)의 명령 줄과 실제 stdout/stderr,
+// 중계 서버를 끈 신호, 이 시험만의 중계 서버가 찍은 줄(요청 기록)을 장면 영상의 시각에 맞춰 terminal-log.ts로 적고(<장면>.터미널.json),
+// make-video.mjs가 그것으로 브라우저 영상 옆에 터미널 칸을 그려 붙인다. 손으로 쓴 터미널 줄은 없다.
+// 시험 자막(장면의 단계 설명)도 같은 기록에 적어 영상의 단계 칸에만 보인다. 예전처럼 화면(제품) 위에 띠를 넣지 않으므로 브라우저 영상은 제품 화면 그대로다.
 // 시험용 지갑(D-45)을 쓰므로 영상에 실제 지갑 앱의 승인 창은 나오지 않는다(7-3번 탭 5절). 자막에도 그렇게 적는다.
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { address as toAddress } from "@solana/kit";
 import { assetPda, docHash, fromHex, idHash, parseBundle, toHex } from "@ppr/core";
 import { DEMO_ASSETS, E2E_FIXTURE_AMOUNTS } from "../../../scripts/lib/demo-data";
 import { common, connect, downloadBytes, keyAddress, open, relayCall, relayToken } from "./helpers";
+import { scene } from "./terminal-log";
 
 test.describe.configure({ mode: "serial" });
 
-const run = promisify(execFile);
 const ROOT = process.env.E2E_ROOT ?? join(import.meta.dirname, "..", "..", "..");
 const RPC = process.env.E2E_RPC_URL ?? "http://127.0.0.1:8899";
 const RELAY_PORT = Number(process.env.E2E_DEMO_RELAY_PORT ?? 8791);
@@ -57,37 +59,27 @@ const st: {
 
 // ───────────── 도구 ─────────────
 
-/** 시험 자막: 화면 아래쪽(모의 띠 위) 검은 띠. 시험이 넣은 것이며 제품 화면이 아님. 모의 띠·쓰지 않는 말 검사 전에 지움 */
+/** 창마다 이름표 (장면 5의 자막을 "증권사 창", "보유자 창"으로 나눔) */
+const windowLabel = new WeakMap<Page, string>();
+
+/** 시험 자막(장면의 단계 설명): 영상의 단계 칸에 보이도록 장면 기록에 적고, 보는 사람이 읽을 시간만큼 기다림.
+ *  화면(제품)에는 아무것도 넣지 않는다. 터미널 출력은 터미널 칸에 그대로 보이므로 자막에 옮겨 적지 않는다 */
 async function caption(page: Page, title: string, lines: string[] = [], ms = 2600) {
-  await page.evaluate(([t, ls]) => {
-    document.getElementById("e2e-caption")?.remove();
-    const d = document.createElement("div");
-    d.id = "e2e-caption";
-    d.setAttribute("aria-hidden", "true");
-    d.style.cssText = "position:fixed;bottom:54px;left:50%;transform:translateX(-50%);z-index:2147483647;max-width:1220px;"
-      + "background:rgba(17,17,17,.9);color:#fff;font:600 19px/1.45 sans-serif;padding:10px 16px;border-radius:8px;"
-      + "white-space:pre-wrap;pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.4)";
-    d.textContent = `[시험 자막] ${t}${ls.length ? "\n" + ls.join("\n") : ""}`;
-    document.body.appendChild(d);
-  }, [title, lines] as const);
-  if (ms > 0) {
-    await page.waitForTimeout(ms);
-    await uncaption(page);
-  }
+  scene.step(windowLabel.get(page) ?? "", title, lines);
+  if (ms > 0) await page.waitForTimeout(ms);
 }
-async function uncaption(page: Page) {
-  await page.evaluate(() => document.getElementById("e2e-caption")?.remove()).catch(() => {});
-}
-/** 7-3번 탭 3절 끝 "모든 단계에서 함께 보는 것" (자막을 지운 뒤) */
+/** 7-3번 탭 3절 끝 "모든 단계에서 함께 보는 것" */
 async function check(page: Page) {
-  await uncaption(page);
   await common(page);
 }
 
-/** 장면마다 새 브라우저 창 (영상을 장면별 파일로) */
-async function newWindow(browser: Browser): Promise<[BrowserContext, Page]> {
+/** 장면마다 새 브라우저 창 (영상을 장면별 파일로). 창의 영상이 시작한 시각을 장면 기록에 적음 */
+async function newWindow(browser: Browser, video: string, label = "브라우저"): Promise<[BrowserContext, Page]> {
   const ctx = await browser.newContext({ viewport: VIEWPORT, recordVideo: { dir: RAW_VIDEO, size: VIEWPORT }, acceptDownloads: true });
-  return [ctx, await ctx.newPage()];
+  const page = await ctx.newPage();
+  scene.window(label, `${video}.webm`);
+  windowLabel.set(page, label);
+  return [ctx, page];
 }
 /** 창을 닫고 영상을 저장. 장면이 통과했을 때만 산출물에, 아니면 out/video-failed에 */
 async function closeWindow(ctx: BrowserContext, page: Page, name: string, passed: boolean) {
@@ -99,16 +91,52 @@ async function closeWindow(ctx: BrowserContext, page: Page, name: string, passed
   await v.saveAs(join(dir, `${name}.webm`));
   await v.delete().catch(() => {});
 }
+/** 장면 기록(<장면>.터미널.json)을 영상 곁에 저장 */
+function saveScene(passed: boolean) {
+  scene.save(passed ? VIDEO_DIR : FAILED_VIDEO, passed);
+}
 
-/** 저장소 맨 위에서 pnpm 스크립트를 돌림. 끝난 값과 출력을 돌려줌 */
+/** 터미널 칸의 "$" 줄: 시험이 더한 환경 변수와 argv 그대로. 저장소 안의 경로만 작업 폴더(저장소 맨 위) 기준으로 줄여 보임 (JSON에는 argv 원래 값) */
+function displayCommand(argv: string[], env: Record<string, string>): string {
+  const rel = (v: string) => v.split(`${ROOT}/`).join("");
+  const q = (v: string) => (/^[\w@%+=:,./-]+$/u.test(v) ? v : `'${v.replace(/'/g, "'\\''")}'`);
+  return [...Object.entries(env).map(([k, v]) => `${k}=${q(rel(v))}`), ...argv.map((a) => q(rel(a)))].join(" ");
+}
+
+/** 명령을 실행하고 stdout/stderr를 줄마다 시각과 함께 장면 기록에 적음. 끝난 값과 출력(stdout 다음 stderr)을 돌려줌 */
+function runLogged(cmd: string, args: string[], env: Record<string, string>, timeout: number): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    const display = displayCommand([cmd, ...args], env);
+    const id = scene.command([cmd, ...args], ROOT, env, display);
+    const started = Date.now();
+    const p = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    let so = "";
+    let se = "";
+    const lo = scene.lines(id, "stdout");
+    const le = scene.lines(id, "stderr");
+    p.stdout!.setEncoding("utf8");
+    p.stderr!.setEncoding("utf8");
+    p.stdout!.on("data", (c: string) => { so += c; lo.push(c); });
+    p.stderr!.on("data", (c: string) => { se += c; le.push(c); });
+    const timer = setTimeout(() => p.kill("SIGTERM"), timeout);
+    let done = false;
+    const finish = (code: number | null, signal: string | null, extra = "") => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      lo.flush();
+      le.flush();
+      scene.exit(id, display, code, signal, started);
+      resolve({ code: code ?? 1, out: `${so}${se}${extra}` });
+    };
+    p.on("error", (e) => finish(1, null, e.message));
+    p.on("close", (code, signal) => finish(code, signal));
+  });
+}
+
+/** 저장소 맨 위에서 pnpm 스크립트를 돌림 (출력은 장면 기록에도). 끝난 값과 출력을 돌려줌 */
 async function pnpm(args: string[], timeout = 180_000): Promise<{ code: number; out: string }> {
-  try {
-    const r = await run("pnpm", args, { cwd: ROOT, env: { ...process.env, RPC_URL: RPC }, timeout, maxBuffer: 16 << 20 });
-    return { code: 0, out: `${r.stdout}${r.stderr}` };
-  } catch (e) {
-    const x = e as { code?: number; stdout?: string; stderr?: string };
-    return { code: typeof x.code === "number" ? x.code : 1, out: `${x.stdout ?? ""}${x.stderr ?? ""}` };
-  }
+  return runLogged("pnpm", args, { RPC_URL: RPC }, timeout);
 }
 const lastLine = (out: string, re: RegExp) => out.split("\n").filter((l) => re.test(l)).pop() ?? "";
 
@@ -124,10 +152,22 @@ let relay: ChildProcess | null = null;
 async function relayUp(): Promise<boolean> {
   try { return (await fetch(`${RELAY_URL}/api/issuers`)).ok; } catch { return false; }
 }
+/** 이 시험의 중계 서버를 켬. 명령 줄은 터미널 칸에, 서버가 찍는 줄(요청 기록 등)은 중계 서버 로그 칸에 (stderr는 시험의 출력에도 그대로) */
 async function startRelay() {
-  relay = spawn(join(ROOT, "node_modules", ".bin", "tsx"), [join(import.meta.dirname, "relay-e2e.ts")], {
-    cwd: ROOT, env: { ...process.env, PORT: String(RELAY_PORT), RPC_URL: RPC, E2E_RELAY_DATA: RELAY_DATA }, stdio: ["ignore", "ignore", "inherit"],
-  });
+  const argv = [join(ROOT, "node_modules", ".bin", "tsx"), join(import.meta.dirname, "relay-e2e.ts")];
+  const env = { PORT: String(RELAY_PORT), RPC_URL: RPC, E2E_RELAY_DATA: RELAY_DATA };
+  const display = displayCommand(argv, env);
+  const id = scene.command(argv, ROOT, env, display, true);
+  const started = Date.now();
+  const p = spawn(argv[0], argv.slice(1), { cwd: ROOT, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  relay = p;
+  const ro = scene.relayLines("stdout");
+  const re = scene.relayLines("stderr");
+  p.stdout!.setEncoding("utf8");
+  p.stderr!.setEncoding("utf8");
+  p.stdout!.on("data", (c: string) => ro.push(c));
+  p.stderr!.on("data", (c: string) => { re.push(c); process.stderr.write(c); });
+  p.on("close", (code, signal) => { ro.flush(); re.flush(); scene.exit(id, display, code, signal, started); });
   for (let i = 0; i < 120; i++) { if (await relayUp()) return; await new Promise((r) => setTimeout(r, 500)); }
   throw new Error("이 시험의 중계 서버가 켜지지 않음");
 }
@@ -135,7 +175,8 @@ async function stopRelay() {
   const p = relay;
   relay = null;
   if (p && p.exitCode === null) {
-    const exited = new Promise((r) => p.once("exit", r));
+    const exited = new Promise((r) => p.once("close", r));
+    scene.signal(p.pid!, "SIGTERM", `이 시험의 중계 서버 (포트 ${RELAY_PORT})`);
     p.kill("SIGTERM");
     await Promise.race([exited, new Promise((r) => setTimeout(r, 8000))]);
     if (p.exitCode === null) p.kill("SIGKILL");
@@ -204,7 +245,8 @@ test.afterAll(async () => { await stopRelay().catch(() => {}); });
 // ───────────── E2E-01 장면 1. 쌓인다 ─────────────
 
 test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", async ({ browser }) => {
-  const [ctx, page] = await newWindow(browser);
+  scene.begin("1-장면1-쌓인다");
+  const [ctx, page] = await newWindow(browser, "1-장면1-쌓인다");
   let passed = false;
   try {
     const A = st.asset!;
@@ -248,13 +290,13 @@ test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", 
     await caption(page, `1-2 가동: 끝난 주기 ${n0.ended}개 = 띠의 칸 ${n0.cells}칸, 기록 ${n0.count}건 = 채운 칸 ${n0.filled}칸`, [], 3000);
 
     // 1-3 demo:upload를 한 주기 돌린 뒤 다시 읽음: 가동의 채운 칸 +1, 기록 수 +1
-    await caption(page, "1-3 터미널: pnpm demo:upload --once", ["holder-1이 다음 가동 주기가 끝나면 그 주기의 기록을 서명해 올림 (주기 60초, 끝날 때까지 기다림)"], 0);
+    await caption(page, "1-3 터미널에서 자동 올리기를 한 주기만 돌림 (demo:upload --once)", ["holder-1이 다음 가동 주기가 끝나면 그 주기의 기록을 서명해 올림 (주기 60초, 끝날 때까지 기다림)"], 0);
     const up = await pnpm(["demo:upload", "--once"]);
     expect(up.code, up.out).toBe(0);
     const m = up.out.match(/\[올림\]\s+주기 (\d+) → 기록 (\w+) 거래 (\w+)/);
     expect(m, up.out).toBeTruthy();
     st.op13 = { period: Number(m![1]), record: m![2], signature: m![3] };
-    await caption(page, "1-3 터미널 출력", [lastLine(up.out, /\[올림\]/)], 3000);
+    await caption(page, "1-3 터미널의 [올림] 줄: 올린 주기, 기록 주소, 거래 번호 → 화면을 다시 읽음", [], 3000);
     await reopenUntil(page, `/asset/${A}`, async (p) => (await itemNumbers(p, ITEM_OPERATION)).count === n0.count + 1, "1-3 가동 기록 수 +1");
     const n1 = await itemNumbers(page, ITEM_OPERATION);
     expect(n1.count).toBe(n0.count + 1);
@@ -370,6 +412,7 @@ test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", 
     passed = true;
   } finally {
     await closeWindow(ctx, page, "1-장면1-쌓인다", passed);
+    saveScene(passed);
   }
 });
 
@@ -377,7 +420,8 @@ test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", 
 
 test("E2E-02 장면 2. 한 주기에 한 건 (TC-REC-02, TC-REC-03, TC-JDG-02)", async ({ browser }) => {
   test.skip(!st.rec15 || !st.op13, "앞 단계(E2E-01)가 끝나지 않음");
-  const [ctx, page] = await newWindow(browser);
+  scene.begin("2-장면2-한-주기에-한-건");
+  const [ctx, page] = await newWindow(browser, "2-장면2-한-주기에-한-건");
   let passed = false;
   try {
     const A = st.asset!;
@@ -403,7 +447,7 @@ test("E2E-02 장면 2. 한 주기에 한 건 (TC-REC-02, TC-REC-03, TC-JDG-02)",
     const rule04Before = await page.locator('[data-testid="out-of-rule"][data-rule="RULE-04"]').count();
 
     // 2-2~2-4 화면에서 고를 수 없으므로 스크립트로 (7번 탭 B.3 장면 2)
-    await caption(page, "2-2~2-4 터미널: pnpm demo:upload --scene2", ["① 같은 주기를 다른 값으로 다시 올림 ② 등록되지 않은 열쇠로 올림 ③ holder-2의 열쇠로 holder-1의 자산에 올림"], 0);
+    await caption(page, "2-2~2-4 화면에서 고를 수 없는 세 가지를 터미널에서 올림 (demo:upload --scene2)", ["① 같은 주기를 다른 값으로 다시 올림 ② 등록되지 않은 열쇠로 올림 ③ holder-2의 열쇠로 holder-1의 자산에 올림"], 0);
     const s2 = await pnpm(["demo:upload", "--scene2"]);
     expect(s2.code, s2.out).toBe(0);
     expect(s2.out).toContain("요약: 장면 2 기대대로");
@@ -414,12 +458,7 @@ test("E2E-02 장면 2. 한 주기에 한 건 (TC-REC-02, TC-REC-03, TC-JDG-02)",
     expect(r3, s2.out).toBeTruthy();
     st.scene2 = { record1: r1![1], hash1: r1![2], record3: r3![1] };
     expect(st.scene2.record1, "①이 다시 올린 주기 = 1-3에서 올린 가동 주기").toBe(st.op13!.record);
-    await caption(page, "2-2~2-4 터미널 출력", [
-      lastLine(s2.out, /① \[/).replace(/: Error.*$/, ": 거부").slice(0, 150),
-      lastLine(s2.out, /처음 값 그대로/).slice(0, 150),
-      lastLine(s2.out, /② \[/).slice(0, 150),
-      lastLine(s2.out, /③ \[/).slice(0, 150),
-    ], 5000);
+    await caption(page, "2-2~2-4 터미널 출력: ①·② [거부됨], ③ [올라감] → 화면에서 확인", [], 5000);
 
     // 2-2 SCR-03에서 그 주기의 기록을 열면 원본 해시가 처음 값 그대로
     await page.goto(`/record/${st.op13!.record}`);
@@ -461,6 +500,7 @@ test("E2E-02 장면 2. 한 주기에 한 건 (TC-REC-02, TC-REC-03, TC-JDG-02)",
     passed = true;
   } finally {
     await closeWindow(ctx, page, "2-장면2-한-주기에-한-건", passed);
+    saveScene(passed);
   }
 });
 
@@ -469,8 +509,9 @@ test("E2E-02 장면 2. 한 주기에 한 건 (TC-REC-02, TC-REC-03, TC-JDG-02)",
 test("E2E-05 장면 5. 찾아서 접촉한다 (TC-CON-01)", async ({ browser }) => {
   test.skip(!st.rec15, "앞 단계가 끝나지 않음");
   // 브라우저 창 둘: 열람자(증권사) 지갑, 보유자 지갑. 두 창을 함께 열어 두 영상의 시각을 맞춤
-  const [vctx, viewer] = await newWindow(browser);
-  const [hctx, holder] = await newWindow(browser);
+  scene.begin("3-장면5-찾아서-접촉한다");
+  const [vctx, viewer] = await newWindow(browser, "3-장면5-찾아서-접촉한다-증권사-창", "증권사 창");
+  const [hctx, holder] = await newWindow(browser, "3-장면5-찾아서-접촉한다-보유자-창", "보유자 창");
   let passed = false;
   try {
     const A = st.asset!;
@@ -503,7 +544,6 @@ test("E2E-05 장면 5. 찾아서 접촉한다 (TC-CON-01)", async ({ browser }) 
     await caption(viewer, "5-2 내 접촉 요청(SCR-08)에 \"대기\"", [], 2500);
 
     // 5-3 보유자 창: SCR-06에 대기로, 요청한 지갑과 메모가 같음
-    await uncaption(holder);
     await open(holder, "/holder/requests", "holder-1");
     const hrow = holder.locator(`[data-testid="request-row"][data-request-id="${reqId}"]`);
     await expect(hrow).toHaveAttribute("data-status", "pending");
@@ -528,6 +568,7 @@ test("E2E-05 장면 5. 찾아서 접촉한다 (TC-CON-01)", async ({ browser }) 
     await caption(viewer, "5-5 증권사 화면에 \"승인됨\"과 연락 방법이 글자 그대로", [], 3000);
 
     // 5-6 요청을 보내지 않은 셋째 지갑(viewer-2)의 표로 API-07: 그 요청과 연락 방법이 응답에 없음
+    await caption(viewer, "5-6 요청을 보내지 않은 다른 지갑(viewer-2)으로 서버에 직접 물음 (중계 서버 로그에 그 지갑의 요청)", [], 0);
     const v2 = await relayToken("viewer-2");
     const third = await relayCall("GET", "/api/contact-requests?role=viewer", v2);
     expect(third.status).toBe(200);
@@ -537,19 +578,18 @@ test("E2E-05 장면 5. 찾아서 접촉한다 (TC-CON-01)", async ({ browser }) 
     expect(JSON.stringify(thirdH.json).includes(contact)).toBe(false);
 
     // 5-7 audit:server: 서버의 저장소와 데이터베이스에 원본과 증빙 묶음이 없음 (이 시험의 서버 저장소와 함께 쓰는 서버 저장소)
+    await caption(viewer, "5-7 터미널: audit:server로 이 시험의 서버 저장소와 함께 쓰는 서버 저장소에서 원본·묶음을 찾음", [], 0);
     const au = await pnpm(["audit:server", "--dir", RELAY_DATA]);
     expect(au.code, au.out).toBe(0);
     const au2 = await pnpm(["audit:server"]);
     expect(au2.code, au2.out).toBe(0);
     console.log(`[E2E-05] 요청 ${reqId} · audit:server(이 시험의 서버) ${lastLine(au.out, /^요약/)} · (함께 쓰는 서버) ${lastLine(au2.out, /^요약/)}`);
-    await caption(viewer, "5-6 다른 지갑(viewer-2)으로 물으면 이 요청과 연락 방법이 응답에 없음", [
-      "5-7 터미널: pnpm audit:server",
-      lastLine(au.out, /^요약/), `(함께 쓰는 서버) ${lastLine(au2.out, /^요약/)}`,
-    ], 4500);
+    await caption(viewer, "5-6 다른 지갑의 응답에 이 요청과 연락 방법이 없음 · 5-7 두 저장소 모두 발견 0건 (터미널의 요약 줄)", [], 4500);
     passed = true;
   } finally {
     await closeWindow(vctx, viewer, "3-장면5-찾아서-접촉한다-증권사-창", passed);
     await closeWindow(hctx, holder, "3-장면5-찾아서-접촉한다-보유자-창", passed);
+    saveScene(passed);
   }
 });
 
@@ -557,7 +597,8 @@ test("E2E-05 장면 5. 찾아서 접촉한다 (TC-CON-01)", async ({ browser }) 
 
 test("E2E-03 장면 3. 고칠 수 없다 (TC-VFY-01, TC-VFY-02)", async ({ browser }) => {
   test.skip(!st.rec15 || !st.salt, "앞 단계가 끝나지 않음");
-  const [ctx, page] = await newWindow(browser);
+  scene.begin("4-장면3-고칠-수-없다");
+  const [ctx, page] = await newWindow(browser, "4-장면3-고칠-수-없다");
   let passed = false;
   try {
     // 3-1 1-5의 기록을 SCR-03에서 열고 deposit.csv와 묶음의 소금
@@ -589,6 +630,7 @@ test("E2E-03 장면 3. 고칠 수 없다 (TC-VFY-01, TC-VFY-02)", async ({ brows
     passed = true;
   } finally {
     await closeWindow(ctx, page, "4-장면3-고칠-수-없다", passed);
+    saveScene(passed);
   }
 });
 
@@ -596,7 +638,8 @@ test("E2E-03 장면 3. 고칠 수 없다 (TC-VFY-01, TC-VFY-02)", async ({ brows
 
 test("E2E-04 장면 4. 저희를 믿지 않아도 된다 (TC-JDG-10, TC-VFY-03, TC-QRY-02, TC-N-01)", async ({ browser }) => {
   test.skip(!st.rec15 || !st.sig15, "앞 단계가 끝나지 않음");
-  const [ctx, page] = await newWindow(browser);
+  scene.begin("5-장면4-저희를-믿지-않아도-된다");
+  const [ctx, page] = await newWindow(browser, "5-장면4-저희를-믿지-않아도-된다");
   let passed = false;
   try {
     const A = st.asset!;
@@ -607,7 +650,7 @@ test("E2E-04 장면 4. 저희를 믿지 않아도 된다 (TC-JDG-10, TC-VFY-03, 
     await check(page);
     await caption(page, "장면 4. 저희를 믿지 않아도 된다 — 운영자도 보유자도 기록을 고치거나 숫자를 꾸밀 수 없다", [], 3500);
     await stopRelay();
-    await caption(page, "4-1 중계 서버를 껐음 (이 화면은 연 채로)", [], 2500);
+    await caption(page, "4-1 중계 서버를 껐음 (이 화면은 연 채로). 터미널 칸에 끈 신호, 중계 서버 로그에 서버의 마지막 줄", [], 2500);
     // 4-2 "다시 계산": 브라우저가 체인을 직접 읽어 같은 계산 시각으로 다시 계산 → "같음", 화면의 숫자는 그대로
     await page.getByTestId("recalc-button").click();
     await expect(page.getByTestId("recalc-result")).toHaveAttribute("data-result", "same", { timeout: 90_000 });
@@ -628,6 +671,7 @@ test("E2E-04 장면 4. 저희를 믿지 않아도 된다 (TC-JDG-10, TC-VFY-03, 
     await page.getByTestId("explorer-link").scrollIntoViewIfNeeded();
     await caption(page, "4-3 서버가 꺼진 채 기록 주소로 바로 들어가 대조 → \"일치\"", [`4-4 탐색기 링크에 이 기록의 거래 번호 ${st.sig15!.slice(0, 4)}…${st.sig15!.slice(-4)} (시험에서는 열지 않음)`], 3500);
     // 4-5 서버를 다시 켜고 audit:chain: 회사 이름, 식별값, 금액이 하나도 없음
+    await caption(page, "4-5 서버를 다시 켜고 터미널: audit:chain (체인 계정 전부에서 회사 이름·식별값·금액을 찾음)", [], 0);
     await startRelay();
     const ac = await pnpm(["audit:chain"], 300_000);
     expect(ac.code, ac.out).toBe(0);
@@ -637,10 +681,11 @@ test("E2E-04 장면 4. 저희를 믿지 않아도 된다 (TC-JDG-10, TC-VFY-03, 
     await expect(page.getByTestId("server-down")).toHaveCount(0);
     await check(page);
     console.log(`[E2E-04] audit:chain ${lastLine(ac.out, /^요약/)}`);
-    await caption(page, "4-5 서버를 다시 켜고 터미널: pnpm audit:chain (체인 계정 전부에서 회사 이름·식별값·금액 찾기)", [lastLine(ac.out, /^요약/)], 4500);
+    await caption(page, "4-5 audit:chain 요약 줄 \"발견 0건\" · 자산 상세를 다시 열면 서버가 꺼졌다는 표시가 없음", [], 4500);
     passed = true;
   } finally {
     if (!(await relayUp())) await startRelay().catch(() => {});
     await closeWindow(ctx, page, "5-장면4-저희를-믿지-않아도-된다", passed);
+    saveScene(passed);
   }
 });
