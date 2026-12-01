@@ -85,7 +85,7 @@ export function HolderRequests() {
               {rows.map((r) => (
                 <tr key={r.id} data-testid="request-row" data-request-id={r.id} data-status={r.status} data-requester={r.requester} data-asset={r.asset}>
                   <td><Addr value={r.requester} testId="request-requester" /></td>
-                  <td><Link href={`/asset/${r.asset}`}><code>{r.asset.slice(0, 4)}…{r.asset.slice(-4)}</code></Link></td>
+                  <td><Addr value={r.asset} /> <Link href={`/asset/${r.asset}`}>자산 상세</Link></td>
                   <td><span className="intro-text small" data-testid="request-memo">{r.memo || <span className="muted">(메모 없음)</span>}</span></td>
                   <td><Time sec={r.createdAt} /></td>
                   <td>

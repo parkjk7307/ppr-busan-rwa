@@ -5,10 +5,12 @@
 // 움직임(DESIGN.md 8절): 합계와 결과 표의 상태 표시만 짧게 나타나고(result-in), 안내 문장은 움직이지 않아 결과와 같은 때에 보인다.
 import { useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ITEM_LABEL, type BundleEntryMeta } from "@ppr/core";
 import type { BundleCheck } from "@/lib/bundleChain";
 import { VERDICTS, VERDICT_MEANING, type BundleVerdict } from "@/lib/bundleVerify";
 import { MATCH_DISCLAIMER, RULE_TEXT } from "@/lib/messages";
+import { Addr } from "./Addr";
 import { CertificateButton, type CertRow } from "./Certificate";
 import { FlagBadges, StatusBadge, type Shape } from "./Status";
 import { Time } from "./Time";
@@ -30,7 +32,7 @@ function EntryList({ title, testId, entries, note }: { title: string; testId: st
         <tbody>
           {entries.map((e) => (
             <tr key={e.nonce} data-testid={`${testId}-row`}>
-              <td><code title={e.asset}>{e.asset.slice(0, 4)}…{e.asset.slice(-4)}</code></td>
+              <td><Addr value={e.asset} /></td>
               <td>{ITEM_LABEL[e.item] ?? e.item}</td>
               <td>약속 {e.commitmentVersion + 1}판 · 주기 {e.period}</td>
               <td>{e.amendSeq}</td>
@@ -45,24 +47,15 @@ function EntryList({ title, testId, entries, note }: { title: string; testId: st
 
 export function BundleResult({ asset, check }: { asset: string; check: BundleCheck }) {
   const { compare } = check;
+  const router = useRouter();
   const certRows: CertRow[] = useMemo(() => compare.rows.map((r) => ({
     record: r.record.address, item: r.record.item, version: r.record.version, period: r.record.period, correction: r.record.correction,
     createdAt: r.record.createdAt, fileName: r.fileName, computed: r.computed, verdict: r.verdict,
   })), [compare]);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }} data-testid="bundle-result">
+      {/* 4번 탭 SCR-09 표의 순서: 결과 표 → 합계 → 다른 자산의 것 → 대조 확인서. "일치"의 뜻은 결과 표 위에 늘 보임 */}
       <p className="disclaimer" data-testid="match-disclaimer">"일치"는 {MATCH_DISCLAIMER}.</p>
-      <section className="panel result-in" aria-label="합계" data-testid="bundle-summary">
-        <h3>합계</h3>
-        <div className="row">
-          {VERDICTS.map((v) => (
-            <span key={v} data-testid="bundle-total" data-result={v} data-count={compare.totals[v]}><VerdictBadge v={v} /> {compare.totals[v]}건</span>
-          ))}
-        </div>
-        <ul className="muted small">
-          {VERDICTS.map((v) => <li key={v}>{v}: {VERDICT_MEANING[v]}</li>)}
-        </ul>
-      </section>
       <section className="panel result-in" aria-label="결과 표">
         <h3>결과 표 (기록마다 한 줄)</h3>
         {compare.rows.length === 0 ? <p className="muted">이 자산에는 체인에 올라간 기록이 없습니다.</p> : (
@@ -71,9 +64,12 @@ export function BundleResult({ asset, check }: { asset: string; check: BundleChe
             <tbody>
               {compare.rows.map((r) => {
                 const st = check.status.get(r.record.address);
+                const href = `/record/${r.record.address}`;
                 return (
-                  <tr key={r.record.address} data-testid="bundle-result-row" data-record={r.record.address} data-result={r.verdict}>
-                    <td><Link href={`/record/${r.record.address}`}>약속 {r.record.version + 1}판 · 주기 {r.record.period}{r.record.correction > 0 ? ` · 정정 순번 ${r.record.correction}` : ""}</Link></td>
+                  // 줄을 누르면 그 기록의 SCR-03 (4번 탭 SCR-09, SCR-01의 tr.clickable과 같은 방법). 첫 칸의 링크는 키보드로도 갈 수 있게 둠
+                  <tr key={r.record.address} className="clickable" data-testid="bundle-result-row" data-record={r.record.address} data-result={r.verdict}
+                    onClick={() => router.push(href)}>
+                    <td><Link href={href} onClick={(e) => e.stopPropagation()}>약속 {r.record.version + 1}판 · 주기 {r.record.period}{r.record.correction > 0 ? ` · 정정 순번 ${r.record.correction}` : ""}</Link></td>
                     <td>{ITEM_LABEL[r.record.item] ?? `항목 ${r.record.item}`}</td>
                     <td><Time sec={r.record.createdAt} /></td>
                     <td>
@@ -89,6 +85,17 @@ export function BundleResult({ asset, check }: { asset: string; check: BundleChe
             </tbody>
           </table>
         )}
+      </section>
+      <section className="panel result-in" aria-label="합계" data-testid="bundle-summary">
+        <h3>합계</h3>
+        <div className="row">
+          {VERDICTS.map((v) => (
+            <span key={v} data-testid="bundle-total" data-result={v} data-count={compare.totals[v]}><VerdictBadge v={v} /> {compare.totals[v]}건</span>
+          ))}
+        </div>
+        <ul className="muted small">
+          {VERDICTS.map((v) => <li key={v}>{v}: {VERDICT_MEANING[v]}</li>)}
+        </ul>
       </section>
       <EntryList title="다른 자산의 것" testId="bundle-other-asset" entries={compare.otherAsset}
         note="묶음에 든 건 가운데 이 자산의 기록이 아닌 것입니다. 대조하지 않았습니다." />

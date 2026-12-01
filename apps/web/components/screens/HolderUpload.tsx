@@ -12,7 +12,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { Address } from "@solana/kit";
 import {
-  BundleError, CORRECTION_REASON_LABEL, EMPTY_HASH, ITEM_LABEL, buildBundle, bundleFileName, docHash, encodeRecordData, mergeBundles, newSalt, parseBundle, toHex,
+  BundleError, CORRECTION_REASON_LABEL, EMPTY_HASH, ITEM_LABEL, RECORD_EXPIRY, buildBundle, bundleFileName, docHash, encodeRecordData, mergeBundles, newSalt, parseBundle,
+  periodEnd, periodStart, toHex,
   type AssetAccount, type BundleEntryMeta, type ConfigAccount,
 } from "@ppr/core";
 import { loadRecordAccounts, type RecordRow } from "@ppr/judge";
@@ -263,7 +264,7 @@ export function HolderUpload() {
                   <select value={period} data-testid="upload-period-select" onChange={(e) => { setPeriod(e.target.value); resetFrom("period"); }}>
                     {periods.periods.map((k) => (
                       <option key={k} value={String(k)} data-testid="period-option" data-period={k}>
-                        주기 {k} ({formatKst(current!.startsAt + k * itemDef.periodSec)} ~ {formatKst(current!.startsAt + (k + 1) * itemDef.periodSec)}){k === periods.ended - 1 ? " · 방금 끝난 주기" : ""}
+                        주기 {k} ({formatKst(periodStart(current!.startsAt, itemDef.periodSec, k))} ~ {formatKst(periodEnd(current!.startsAt, itemDef.periodSec, k))}){k === periods.ended - 1 ? " · 방금 끝난 주기" : ""}
                       </option>
                     ))}
                   </select>
@@ -346,7 +347,7 @@ export function HolderUpload() {
                   <tr><th>기록 주소</th><td>{built.attestation}</td></tr>
                   <tr><th>발급 권한</th><td>{config.credential}</td></tr>
                   <tr><th>서명자 (나)</th><td>{wallet.address}</td></tr>
-                  <tr><th>만료</th><td>0 (없음)</td></tr>
+                  <tr><th>만료</th><td>{RECORD_EXPIRY}{RECORD_EXPIRY === 0 ? " (없음)" : ` (${formatKst(RECORD_EXPIRY)})`}</td></tr>
                   <tr><th>수수료 납부자</th><td>{RELAY_FEE_PAYER || "(설정되지 않음)"} (서버. 수수료와 계정 비용만 냄)</td></tr>
                 </tbody>
               </table>
@@ -447,7 +448,7 @@ function MyRecords({ config, asset, signer, tick, correcting, onCorrect }: {
                 <td>약속 {r.version + 1}판 · 주기 {r.period}</td>
                 <td>{r.correction}</td>
                 <td>{r.docHash.some((b) => b !== 0) ? "있음" : "없음"}</td>
-                <td><Link href={`/record/${r.address}`}><code>{r.address.slice(0, 4)}…{r.address.slice(-4)}</code></Link></td>
+                <td><Addr value={r.address} /> <Link href={`/record/${r.address}`}>기록 상세</Link></td>
                 <td>
                   {/* 그 주기에서 정정 순번이 가장 큰 기록만 정정할 수 있음. 앞의 기록은 "정정됨"으로 남음 */}
                   {rows.some((x) => x.item === r.item && x.version === r.version && x.period === r.period && x.correction > r.correction)

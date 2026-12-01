@@ -17,6 +17,7 @@ import { CONTACT_DELETED, NO_KEY_IN_BROWSER, contactErrorText, type ContactReque
 import { downloadBytes } from "@/lib/download";
 import { BUNDLE_NOTICE, say } from "@/lib/messages";
 import type { WalletApi } from "@/lib/wallet";
+import { Addr } from "@/components/Addr";
 import { BundleResult } from "@/components/BundleResult";
 import { ErrorText, ServerDown } from "@/components/ServerDown";
 import { Time } from "@/components/Time";
@@ -66,7 +67,7 @@ export function ViewerRequests() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} data-testid="request-row" data-request-id={r.id} data-status={r.status} data-asset={r.asset}>
-                  <td><Link href={`/asset/${r.asset}`}><code>{r.asset.slice(0, 4)}…{r.asset.slice(-4)}</code></Link></td>
+                  <td><Addr value={r.asset} /> <Link href={`/asset/${r.asset}`}>자산 상세</Link></td>
                   <td><span className="intro-text small">{r.memo || <span className="muted">(메모 없음)</span>}</span></td>
                   <td><Time sec={r.createdAt} /></td>
                   <td><RequestStatusBadge r={r} />{r.decidedAt && <div className="muted small"><Time sec={r.decidedAt} /></div>}</td>
@@ -79,7 +80,9 @@ export function ViewerRequests() {
                             ? <p className="intro-text" data-testid="request-contact">{r.contact}</p>
                             : <p className="muted" data-testid="request-contact-deleted">{CONTACT_DELETED}</p>}
                         </div>
-                        {r.hasEncKey ? <HandoffBadge r={r} /> : <span className="muted small">전달함으로 받기를 고르지 않은 요청입니다. 원본은 보유자에게서 직접 받습니다.</span>}
+                        {/* 승인된 요청에는 늘 전달 상태를 보임 (4번 탭 SCR-08). 전달함으로 받기를 고르지 않았으면 안내를 덧붙임 (SCR-06과 같게) */}
+                        <div><HandoffBadge r={r} /></div>
+                        {!r.hasEncKey && <span className="muted small">전달함으로 받기를 고르지 않은 요청입니다. 원본은 보유자에게서 직접 받습니다.</span>}
                         {(r.handoff?.state === "uploaded" || kept.has(r.id)) && (
                           <Receive wallet={wallet} r={r} onDone={() => { setKept((k) => new Set(k).add(r.id)); reload(); }} />
                         )}

@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { isAddress, type Address } from "@solana/kit";
-import { BundleError, ITEM_LABEL, docHash, fromHex, parseBundle, toHex, type AssetAccount, type IssuerAccount } from "@ppr/core";
+import { BundleError, ITEM_LABEL, docHash, fromHex, parseBundle, periodEnd, periodStart, toHex, type AssetAccount, type IssuerAccount } from "@ppr/core";
 import { checkRecord, signerFlags, type Flag, type Rule } from "@ppr/judge";
 import { api } from "@/lib/api";
 import {
@@ -52,7 +52,7 @@ async function loadDetail(address: Address): Promise<Detail | null> {
     if (!v.valid) status = { kind: "out", rule: v.rule };
     const ver = asset.versions[rec.version];
     const it = ver?.items.find((i) => i.code === rec.item);
-    if (ver && it) range = { start: ver.startsAt + rec.period * it.periodSec, end: ver.startsAt + (rec.period + 1) * it.periodSec };
+    if (ver && it) range = { start: periodStart(ver.startsAt, it.periodSec, rec.period), end: periodEnd(ver.startsAt, it.periodSec, rec.period) };
   } else {
     status = { kind: "out", rule: "RULE-03" }; // 자산이 등록돼 있지 않음 (1번 탭 RULE-03)
   }
@@ -121,7 +121,7 @@ export function RecordDetail() {
               <h2>기록 내용</h2>
               <dl className="kv">
                 <dt>기록 주소</dt><dd><Addr value={d.rec.address} testId="record-address" /></dd>
-                <dt>자산</dt><dd><Link href={`/asset/${d.rec.asset}`}><code>{d.rec.asset.slice(0, 4)}…{d.rec.asset.slice(-4)}</code></Link> <Addr value={d.rec.asset} /></dd>
+                <dt>자산</dt><dd><Addr value={d.rec.asset} /> <Link href={`/asset/${d.rec.asset}`}>자산 상세</Link></dd>
                 <dt>항목</dt><dd>{ITEM_LABEL[d.rec.item] ?? "설정에 없는 양식"}</dd>
                 <dt>주기</dt>
                 <dd>
@@ -160,12 +160,12 @@ export function RecordDetail() {
                 <ul>
                   {d.prev && (
                     <li data-testid="correction-prev">
-                      정정 전 기록: <Link href={`/record/${d.prev}`}><code>{d.prev.slice(0, 4)}…{d.prev.slice(-4)}</code></Link>
+                      정정 전 기록: <Addr value={d.prev} /> <Link href={`/record/${d.prev}`}>기록 상세</Link>
                       {d.prevDocHash && <> · 정정 전 원본 해시 {d.prevDocHash.some((b) => b !== 0) ? <Addr value={toHex(d.prevDocHash)} kind="hash" /> : <span className="muted">없음</span>}</>}
                       {" "}· 정정 사유: {CORRECTION_REASON_LABEL[d.rec.reason] ?? d.rec.reason}
                     </li>
                   )}
-                  {d.next && <li>이 기록을 정정한 기록: <Link href={`/record/${d.next}`}><code>{d.next.slice(0, 4)}…{d.next.slice(-4)}</code></Link></li>}
+                  {d.next && <li>이 기록을 정정한 기록: <Addr value={d.next} /> <Link href={`/record/${d.next}`}>기록 상세</Link></li>}
                 </ul>
               </section>
             )}
@@ -182,7 +182,8 @@ export function RecordDetail() {
                 <section className="panel" aria-label="원본을 아직 받지 못했을 때">
                   <h3>원본을 아직 받지 못했을 때</h3>
                   <p>원본은 보유자에게서 받습니다.</p>
-                  <p><Link href={`/asset/${d.rec.asset}`} data-testid="go-contact">자산 상세에서 보유자에게 접촉 요청하기</Link></p>
+                  <p><Link href={`/asset/${d.rec.asset}#contact`} data-testid="go-contact">자산 상세에서 보유자에게 접촉 요청하기</Link></p>
+                  <p className="small">접촉이 승인돼 보유자에게서 증빙 묶음을 받으면 위 칸에 넣거나, <Link href={`/verify?asset=${d.rec.asset}`} data-testid="go-bundle-verify">묶음째로 이 자산의 기록 전체와 한 번에 대조</Link>할 수 있습니다.</p>
                 </section>
               </>
             )}
@@ -272,11 +273,11 @@ function Verify({ record }: { record: ChainRecord }) {
               <span key={result.computed} className={`verdict ${result.verdict === "일치" ? "verdict-match" : "verdict-mismatch"}`}>
                 <Ico icon={result.verdict === "일치" ? CheckCircleSolid : CloseCircle} className="verdict-mark" />{result.verdict}
               </span>
-              <p className="small muted">계산한 해시 <code title={result.computed}>{result.computed.slice(0, 4)}…{result.computed.slice(-4)}</code> · 파일 {result.fileName}</p>
             </div>
           )}
-          {/* "일치" 옆에 늘 함께 보이는 문장 (4번 탭 SCR-03, CLAUDE.md 6절) */}
+          {/* "일치" 옆에 늘 함께 보이는 문장 (4번 탭 SCR-03, CLAUDE.md 6절). 결과 바로 아래 (7-2번 탭 V-05) */}
           <p className="disclaimer" data-testid="match-disclaimer">{MATCH_DISCLAIMER}</p>
+          {result && <p className="small muted" data-testid="verify-computed">계산한 해시 <Addr value={result.computed} kind="hash" /> · 파일 {result.fileName}</p>}
           {/* 대조 확인서 뽑기 (VFY-03): 결과가 있을 때만 (3번 탭 VFY-03 "대조 결과가 없으면 만들 수 없다") */}
           {result && (
             <CertificateButton asset={record.asset} rows={[{

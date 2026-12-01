@@ -93,6 +93,12 @@ export function AssetDetail() {
     }
   }, [result, address]);
 
+  // SCR-03의 "자산 상세에서 보유자에게 접촉 요청하기"(#contact)로 왔으면, 자료를 읽어 접촉 요청 영역이 그려진 뒤 그 자리로 감 (4번 탭 SCR-03)
+  const hasResult = result !== null;
+  useEffect(() => {
+    if (hasResult && window.location.hash === "#contact") document.getElementById("contact")?.scrollIntoView();
+  }, [hasResult]);
+
   const byItem = useMemo(() => {
     const m = new Map<number, PeriodRow[]>();
     for (const p of result?.periods ?? []) m.set(p.item, [...(m.get(p.item) ?? []), p]);
@@ -216,8 +222,7 @@ function DuplicateBand({ result }: { result: JudgeResult }) {
       <ul className="small">
         {result.duplicates.map((d) => (
           <li key={d.asset} data-testid="duplicate-row" data-asset={d.asset}>
-            <Link href={`/asset/${d.asset}`} title={d.asset}><code>{d.asset.slice(0, 4)}…{d.asset.slice(-4)}</code></Link>{" "}
-            <a className="addr-explorer" href={explorerAddress(d.asset)} target="_blank" rel="noreferrer"><ExplorerLabel /></a> · 등록 시각 <Time sec={d.registeredAt} />
+            <Addr value={d.asset} /> <Link href={`/asset/${d.asset}`}>자산 상세</Link> · 등록 시각 <Time sec={d.registeredAt} />
           </li>
         ))}
       </ul>

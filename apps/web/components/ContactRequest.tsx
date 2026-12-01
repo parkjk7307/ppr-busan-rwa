@@ -108,7 +108,7 @@ export function ContactRequestArea({ asset, holder, serverDown }: { asset: strin
 
   const keyReady = !handoff || key.kind === "stored" || key.kind === "backedUp";
   return (
-    <section className="panel" aria-label="접촉 요청" data-testid="contact-request-area">
+    <section className="panel" id="contact" aria-label="접촉 요청" data-testid="contact-request-area">
       <h2>접촉 요청</h2>
       <p className="muted small">보유자에게 연락을 요청합니다. 보유자가 승인하면 보유자가 적은 연락 방법이 내 접촉 요청에 보입니다. 거절하면 "거절됨"만 보입니다.</p>
       {serverDown ? (
