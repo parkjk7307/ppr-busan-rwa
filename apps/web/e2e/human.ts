@@ -260,16 +260,29 @@ export const ACT = { click, file };
 // ───────────── 멈춤 ─────────────
 
 /** 결과를 마우스로 가리킴 (읽는 사람의 눈이 따라가게). 보통 모드는 아무것도 하지 않음.
- *  화살표가 결과의 글자를 가리지 않게 요소 위가 아니라 바로 아래(아래가 모의 띠이면 바로 위)의 왼쪽쯤에 둔다. 화살표 끝이 왼쪽 위를 향해 그 요소를 가리킴 */
-export async function hover(target: Locator): Promise<void> {
+ *  화살표가 글자를 가리지 않게 요소 위가 아니라 옆에 둔다. side:
+ *   - "below"(기본): 바로 아래(아래가 모의 띠이면 바로 위)의 왼쪽쯤. 화살표 끝이 왼쪽 위를 향해 그 요소를 가리킴
+ *   - "right": 요소 오른쪽 끝 바로 옆, 세로 가운데 (아래에 글자가 바로 붙어 있을 때. 예: 대조 결과 아래의 안내 문장)
+ *   - "left": 요소 왼쪽 여백, 세로 가운데 (오른쪽과 아래가 모두 글자일 때. 예: 묶음 대조의 합계 줄) */
+export async function hover(target: Locator, side: "below" | "right" | "left" = "below"): Promise<void> {
   if (!HUMAN) return;
   await center(target);
   const b = await target.boundingBox();
   if (!b) return;
   const vp = target.page().viewportSize() ?? { width: 1280, height: 720 };
-  const x = clamp(b.x + Math.min(b.width * 0.35, 160) + between(-8, 8), 20, vp.width - 40);
-  const below = b.y + b.height + 7;
-  const y = below < vp.height - 100 ? below : Math.max(20, b.y - 36);
+  let x: number;
+  let y: number;
+  if (side === "right") {
+    x = Math.min(vp.width - 30, b.x + b.width + 14);
+    y = b.y + b.height / 2 - 6;
+  } else if (side === "left") {
+    x = Math.max(4, b.x - 30);
+    y = b.y + b.height / 2 - 10;
+  } else {
+    x = clamp(b.x + Math.min(b.width * 0.35, 160) + between(-8, 8), 20, vp.width - 40);
+    const below = b.y + b.height + 7;
+    y = below < vp.height - 100 ? below : Math.max(20, b.y - 36);
+  }
   await moveTo(target.page(), x, y);
   await sleep(between(250, 400));
 }

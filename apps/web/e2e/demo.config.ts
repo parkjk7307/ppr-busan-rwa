@@ -41,7 +41,10 @@ export default defineConfig({
     actionTimeout: 45_000,
     locale: "ko-KR",
     timezoneId: "Asia/Seoul",
-    launchOptions: { slowMo: Number(process.env.E2E_SLOWMO ?? (HUMAN ? 0 : 120)) },
+    // 파일 칸 등 브라우저 자체의 글자를 한국어로(파일 선택 / 선택된 파일 없음): headless shell에는 한국어 자원이 없어
+    // 전체 Chromium(channel "chromium")을 쓰고 언어를 한국어로 띄움. locale만으로는 바뀌지 않음(2026-12-01 확인)
+    channel: "chromium",
+    launchOptions: { slowMo: Number(process.env.E2E_SLOWMO ?? (HUMAN ? 0 : 120)), args: ["--lang=ko"], env: { ...process.env, LANG: "ko_KR.UTF-8", LANGUAGE: "ko" } },
   },
   webServer: {
     command: `pnpm exec next dev -p ${WEB_PORT} -H 127.0.0.1`,

@@ -16,5 +16,9 @@ export default defineConfig({
     deviceScaleFactor: 1,
     acceptDownloads: true,
     actionTimeout: 30_000,
+    // 브라우저 자체의 글자(파일 칸 등)를 한국어로 (demo.config.ts와 같음)
+    locale: "ko-KR",
+    channel: "chromium",
+    launchOptions: { args: ["--lang=ko"], env: { ...process.env, LANG: "ko_KR.UTF-8", LANGUAGE: "ko" } },
   },
 });

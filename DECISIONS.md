@@ -111,6 +111,15 @@
 | D-103 | 체인 시험은 거부의 이유까지 확인: TC-AST-02·TC-REC-02는 "already in use"(TC-AST-02는 오류 번호 0도), TC-REC-03은 증명 규격 SignerNotAuthorized(5) | 6번 탭 "실패"가 다른 이유의 실패로 통과하지 않게 | tests/asset.ts, tests/record.ts, tests/helpers.ts | 정함 |
 | D-104 | 시험 결과는 docs 사본을 고치지 않고 `시험-결과.md`(6번 탭 3.3절의 방식)와 `W0-결과.md`(0번 탭 CHK-T에 옮길 답)에 따로 적음. 원본 문서에 옮겨 적는 일은 사람이 함 | CLAUDE.md 2절 "어긋난 곳은 고치지 말고 알림", docs/는 사본 | 시험-결과.md, W0-결과.md | 정함 |
 | D-105 | 개발망 쓰기 잠금: 스크립트(scripts/lib/chain.ts의 send, w0-check의 send)는 접속점이 내 컴퓨터(127.0.0.1, localhost)가 아니면 `PPR_DEVNET_WRITE=1` 없이는 거래를 보내지 않고 멈춤. 읽기는 막지 않음. CLAUDE.md 맨 아래에 "팀 운영 규칙(문서 밖)"을 더해 AI 도구도 개발망에 쓰지 않게 함 | 팀원 요청(2026-12-01): AI가 저장소를 읽고 개발망을 건드려 시연 기록과 충돌하지 않게. 올라간 기록은 지울 수 없음(1번 탭 5.3절). 개발망은 담당자 한 명만 씀 | scripts/lib/chain.ts, scripts/w0-check.ts, CLAUDE.md, 협업-규칙.md 7절, 팀원-시작하기.md, 산출물/실행-설명서.md | 사람이 정함 |
+| D-106 | 장면 2·4의 자막과 위 띠를 발표 자료 초안 B.3의 주장(D-11 반영본)으로 맞춤. 7-3번 탭 1절의 옛 문구("바꿔 올릴 수 없고", "운영자도 보유자도")를 쓰지 않음 | 하이라이트 1(보유자가 닫고 다시 올림)과 모순. D-11. 7-3번 탭 문구는 팀이 고칠 일(문서는 고치지 않음) | apps/web/e2e/demo.spec.ts, make-video.mjs | 정함 |
+| D-107 | 하이라이트 번호를 B.3-1의 1~6으로 통일하고 바로잡기와 중복 등록은 한 꼭지 "하이라이트 3·4". 장면 파일 이름에도 번호를 넣음(D-88의 H-1~H-5 표기를 바꿈) | 영상·시간표·발표 초안의 번호가 서로 달라 발표자가 헷갈림 | apps/web/e2e/*, 산출물/* | 정함 |
+| D-108 | 시연·권장 화면 시험의 브라우저를 전체 Chromium(channel "chromium")에 한국어(--lang=ko, LANG/LANGUAGE=ko)로 띄움 | locale만으로는 파일 칸이 "Choose File"로 남음(headless shell에 한국어 자원 없음). 시험 환경을 바꾸는 것 | apps/web/e2e/demo.config.ts, playwright.config.ts | 사람 확인 필요 |
+| D-109 | "일치"의 안내 문장이 화면 배치상 확대 영역 밖이면 영상에 화면 글자(MATCH_DISCLAIMER) 그대로 덧그리고 덧그림이라고 밝힘 | 4번 탭 SCR-03 "일치 옆에 늘" 안내 문장. 모의 띠 덧그림(D-91)과 같은 방식 | apps/web/e2e/make-video.mjs | 정함 |
+| D-110 | 쓰지 않는 말 목록은 apps/web/lib/messages.ts의 FORBIDDEN_WORDS 한곳. e2e는 가져다 쓰고, 발표 문구 전용("막는다", "비용을 줄인다")은 narration에만 덧붙임 | CLAUDE.md 7절(값을 한곳에) | apps/web/e2e/helpers.ts, narration.ts | 정함 |
+| D-111 | 권장 화면 시험의 "7일 뒤" 확인은 E2E_RELAY_RESTART가 없으면 건너뛰지 않고 실패 | CLAUDE.md 4절 "시험을 건너뛰게 하지 않습니다" | apps/web/e2e/recommended.spec.ts | 정함 |
+| D-112 | W6-7 화면 시험을 권장 화면 시험에 더함: SCR-07에서 새 보유자 등록 → 그 보유자로 SCR-04·SCR-05 → SCR-02 기록 수 → 해지 → SCR-05 문구(TC-ISS-03 화면 부분). 새 열쇠는 apps/web/e2e/out/w6-7/에 만들고 끝에 해지(D-35 한도) | 7번 탭 4.5절 W6-7에 자동 시험도 사람 확인 기록도 없었음 | apps/web/e2e/recommended.spec.ts | 정함 |
+| D-113 | close-reupload.ts(하이라이트 1의 시험 도구)는 보유자 열쇠가 payer와 수수료 납부자. 시험용 체인에서만 보유자에게 SOL을 넣고 중계는 거치지 않음 | "보유자가 자기 기록을 닫는" 흉내. 중계 서버는 닫기 거래를 받지 않음(D-93) | apps/web/e2e/close-reupload.ts | 정함 |
+| D-114 | 시험-결과.md 7절에서 화면 층 케이스를 시험용 체인·자동 브라우저로 통과한 것은 "조건부 통과"로 따로 셈(6번 탭 1.4·3.1은 개발망·크롬·사람) | D-72를 좁힘. 7번 탭 1.2절 완료 기준 2번은 그래서 아직 미충족 | 시험-결과.md | 정함 |
 
 ## 쓴 도구의 버전 (CLAUDE.md 7절, 7-1번 탭 13.3절)
 

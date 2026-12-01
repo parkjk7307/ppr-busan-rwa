@@ -1,19 +1,21 @@
 // 권장 화면과 접촉 요청 화면의 브라우저 시험 (두 브라우저 창: 보유자, 열람자. 셋째 지갑은 서버에 직접 물음).
-// 묶음: W13-2·3(SCR-02 접촉 요청, SCR-06, SCR-08), W7-3(전달함), W15(SCR-09, 대조 확인서), W16(소개), W9(약속 변경, 중복 표시, 정정).
+// 묶음: W13-2·3(SCR-02 접촉 요청, SCR-06, SCR-08), W7-3(전달함), W15(SCR-09, 대조 확인서), W16(소개), W9(약속 변경, 중복 표시, 정정),
+//       W6-7(SCR-07에서 화면으로 등록한 보유자가 기록을 올림, 끝에 해지).
 // 시험: TC-CON-01·02·03, TC-ENC-05·06(화면 부분)·07, TC-VFY-04·05, TC-JDG-11(화면), TC-REC-06(화면), TC-AST-03(화면), 7-3번 탭 E2E-05.
 //
 // 돌리는 법 (7-3번 탭 2절의 준비 뒤):
 //   1) 시험용 중계 서버: PPR_TEST=1로, 따로 둔 저장소에서 (E2E_RELAY_URL, E2E_RELAY_DATA)
 //   2) 화면: NEXT_PUBLIC_TEST_WALLET=1 RELAY_PROXY_URL=<1의 주소> next dev -p 3100 (E2E_BASE_URL)
 //   3) E2E_RELAY_RESTART="<1을 PPR_TEST_NOW_OFFSET_SEC=605000으로 다시 띄우는 명령>" pnpm exec playwright test -c e2e/playwright.config.ts
-//      (3의 명령이 없으면 7일 뒤 지움의 화면 확인은 건너뜀)
+//      (3의 명령이 없으면 7일 뒤 지움의 화면 확인은 건너뛰지 않고 실패로 끝남. CLAUDE.md 4절 "시험을 건너뛰게 하지 않습니다")
 // 시험용 체인을 함께 쓰므로 자산은 매번 새로 등록한다(주기 5초).
 import { execSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { buildBundle, parseBundle, toHex, docHash, fromHex } from "@ppr/core";
 import { encKeyMessage } from "@ppr/crypto";
+import { createKeyPairFromBytes, getAddressFromPublicKey } from "@solana/kit";
 import { common, connect, downloadBytes, keyAddress, open, relayCall, relayToken, signWith, waitChainTime } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -516,9 +518,76 @@ test("W9-1 TC-AST-03 화면: 약속을 바꾸면 주기 띠에 바꾸기 전과 
   await shot(viewer, "scr02-commitment");
 });
 
+test("W6-7 화면에서 등록한 보유자가 기록을 올림: SCR-07 등록 → SCR-04 자산 → SCR-05 기록 → SCR-02 기록 수, 끝에 해지", async () => {
+  // 새 보유자의 열쇠는 keys/가 아니라 시험 실행 폴더(apps/web/e2e/out/, 저장소에 올리지 않음)에 이 시험이 새로 만든다. keys/는 건드리지 않음
+  const dir = join(import.meta.dirname, "out", "w6-7");
+  mkdirSync(dir, { recursive: true });
+  const gen = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]) as CryptoKeyPair;
+  const seed = new Uint8Array(await crypto.subtle.exportKey("pkcs8", gen.privateKey)).slice(-32);
+  const pub = new Uint8Array(await crypto.subtle.exportKey("raw", gen.publicKey));
+  const keyFile = join(dir, `holder-w67-${RUN}.json`);
+  writeFileSync(keyFile, JSON.stringify([...seed, ...pub]));
+  const addr = await getAddressFromPublicKey((await createKeyPairFromBytes(Uint8Array.from([...seed, ...pub]))).publicKey);
+  const name = `모의 선사 W ${RUN}`;
+  /** 이 시험이 만든 열쇠 파일로 시험용 지갑 연결 (helpers.connect는 keys/의 이름만 받음) */
+  const connectNew = async (page: Page, path: string) => {
+    await page.goto(path);
+    await page.getByTestId("wallet-connect").click();
+    await page.getByTestId("test-wallet-key-file").setInputFiles(keyFile);
+    await expect(page.getByTestId("wallet-status")).toHaveAttribute("data-address", addr);
+    await expect(page.getByTestId("wallet-role")).not.toHaveText(/확인 중/);
+  };
+  // 1) SCR-07: 관리 열쇠(admin)로 새 보유자를 등록 (CH-01 + CH-07 한 거래)
+  await open(holder, "/admin/holders", "admin");
+  await holder.getByTestId("holder-pubkey-input").fill(addr);
+  await holder.getByTestId("holder-name-input").fill(name);
+  await holder.getByTestId("holder-register").click();
+  await expect(holder.getByTestId("holder-registered")).toContainText(name, { timeout: 120_000 });
+  await expect(holder.locator(`[data-testid="holder-row"][data-pubkey="${addr}"]`)).toHaveAttribute("data-status", "registered", { timeout: 60_000 });
+  await common(holder);
+  // 2) SCR-04: 그 보유자의 지갑으로 자산 등록 (주기 5초)
+  await connectNew(holder, "/holder/assets");
+  await holder.getByTestId("asset-id-input").fill(`E2E-W67-${RUN}`);
+  await holder.getByTestId("commit-period-input").first().fill("5");
+  await holder.getByTestId("asset-register").click();
+  await expect(holder.getByTestId("asset-registered")).toBeVisible({ timeout: 120_000 });
+  const asset = (await holder.getByTestId("asset-registered-address").getAttribute("data-full"))!;
+  // 3) SCR-05: 끝난 주기가 생긴 뒤 기록 하나
+  const t0 = await waitChainTime(0);
+  await waitChainTime(t0 + 7);
+  await connectNew(holder, "/holder/upload");
+  const file = { name: `e2e-w67-${RUN}.csv`, mimeType: "text/csv", buffer: csv("W6-7") };
+  const r = await upload(holder, asset, file);
+  await common(holder);
+  // 4) SCR-02: 가동 기록 수 1, 기록 이력에 그 기록 (서버의 임시 저장 10초)
+  await expect.poll(async () => {
+    await open(viewer, `/asset/${asset}`);
+    const card = viewer.locator('[data-testid="summary-card"][data-item="1"]');
+    await expect(card).toBeVisible();
+    return Number((await card.getByTestId("summary-count").innerText()).trim());
+  }, { timeout: 60_000, intervals: [3000] }).toBe(1);
+  await expect(viewer.locator(`[data-testid="history-row"] a[href="/record/${r.record}"]`).first()).toBeVisible();
+  await common(viewer);
+  // 5) SCR-07: 해지 (서명자 목록 약 24명 한도 D-35 때문에 시험이 만든 보유자는 끝에 해지)
+  await open(holder, "/admin/holders", "admin");
+  await holder.getByTestId("revoke-target-select").selectOption(addr);
+  await holder.getByTestId("revoke-reason-select").selectOption("1");
+  await holder.getByTestId("holder-revoke").click();
+  await expect(holder.locator(`[data-testid="holder-row"][data-pubkey="${addr}"]`)).toHaveAttribute("data-status", "revoked", { timeout: 120_000 });
+  await common(holder);
+  // 6) 해지된 보유자의 SCR-05: 올릴 수 없다는 문구 (서명자 목록에 없음. 6번 탭 TC-ISS-03의 화면 부분)
+  await connectNew(holder, "/holder/upload");
+  await expect(holder.getByTestId("upload-not-registered")).toBeVisible();
+  // 해지 전에 올린 기록은 그대로 보임 (TC-ISS-03)
+  await open(viewer, `/record/${r.record}`);
+  await expect(viewer.getByTestId("record-address")).toHaveAttribute("data-full", r.record);
+  await common(viewer);
+});
+
 test("TC-CON-01 끝·TC-ENC-06 화면: 7일 뒤 연락 방법은 지워지고 상태는 승인됨, 받지 않은 전달함은 기한 지남", async () => {
   const restart = process.env.E2E_RELAY_RESTART;
-  test.skip(!restart, "E2E_RELAY_RESTART가 없어 서버 시각을 옮길 수 없음");
+  // 건너뛰지 않음: 서버 시각을 옮길 명령이 없으면 이 확인을 할 수 없으므로 실패로 알림 (CLAUDE.md 4절)
+  expect(restart, "E2E_RELAY_RESTART(서버를 PPR_TEST_NOW_OFFSET_SEC=605000으로 다시 띄우는 명령)가 없어 7일 뒤를 확인할 수 없음").toBeTruthy();
   // 받지 않은 전달함을 하나 만듦
   await open(holder, "/holder/requests", "holder-1");
   const hrow = holder.locator(`[data-testid="request-row"][data-request-id="${st.reqId}"]`);

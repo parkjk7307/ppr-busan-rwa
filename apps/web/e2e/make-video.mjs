@@ -21,9 +21,10 @@
 // 발표 영상은 사람 속도 녹화 모드(`pnpm demo:video`, E2E_HUMAN=1)로 찍은 장면 영상으로 만든다. 그 모드의 브라우저 영상에는 시험이 얹은 마우스 화살표와
 // 누름 물결이 보인다(human.ts). 이 파일은 두 모드를 가리지 않고 같은 방법으로 합친다.
 // 영상을 만들 때마다 시연 대본 시간표(산출물/시연-대본-시간표.md, cue-sheet.mjs)도 새로 써서 시각이 늘 이 영상과 맞게 한다.
-// 하이라이트(H-1~H-5, 발표 자료 초안 B.3-1)는 장면 사이에 끼운다: 1 → 2 → H-1·H-2·H-3 → 5 → H-4 → 3 → H-5 → 4.
+// 하이라이트(발표 자료 초안 B.3-1의 번호 1~6, 바로잡기·중복 등록은 한 꼭지 "3·4")는 장면 사이에 끼운다: 1 → 2 → 하이라이트 1·2·3·4 → 5 → 하이라이트 5 → 3 → 하이라이트 6 → 4.
 // 결정적 순간(시험이 장면 기록에 적은 focus: 영역과 큰 자막)에는 그 창의 브라우저 영상을 부드럽게 확대(최대 1.6배)하고,
 // 큰 자막(B.3·B.3-1의 주장 문장)과 "개발망에서 모의 자료로 동작 중" 띠를 그 위에 덧그린다(확대하면 화면 아래의 모의 띠가 잘리므로, 4번 탭 3.6절).
+// "일치" 옆의 안내 문장(CLAUDE.md 6절)이 화면 배치상 확대 영역 밖이면(하이라이트 5: 결과 표 위), 시험이 넘긴 화면의 글자 그대로를 회색 상자로 덧그리고 "덧그림"이라고 밝힌다.
 // 중계 서버가 꺼진 동안(server 기록)은 중계 서버 로그 칸을 붉게 하고 "중계 서버 꺼짐"을 크게 보인다. 모두 영상을 만들 때 덧그린 것이고 제품 화면에는 없다.
 // 이어 붙인 영상이 19.5MB를 넘으면(저장소의 한 파일 20MB 한도) 화질 값(CRF)을 3씩 올려 다시 만든다(가장 높게 34). 처음 값은 25, 환경 변수 E2E_VIDEO_CRF로 바꿈.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -44,17 +45,17 @@ const LIMIT_MB = 19.5;
 const W = 1920;
 const H = 1080;
 
-/** 발표 순서. 장면의 이름과 주장은 7번 탭 부록 B.3 (장면 2·4의 주장은 B.3 문장의 앞부분), 하이라이트는 발표 자료 초안 B.3-1 */
+/** 발표 순서. 장면의 이름과 주장은 발표 자료 초안 B.3(D-11 반영본, 장면 2·4는 주장의 첫 문장), 하이라이트는 B.3-1 */
 const SCENES = [
   { key: "1-장면1-쌓인다", e2e: "E2E-01", title: "장면 1. 쌓인다", claim: "실적이 상품화 전부터 시각과 함께 쌓인다" },
-  { key: "2-장면2-한-주기에-한-건", e2e: "E2E-02", title: "장면 2. 한 주기에 한 건", claim: "같은 주기를 다른 값으로 다시 올리면 거부되고, 남의 자산에 올린 기록은 기록 수에 들지 않는다" },
-  { key: "2-1-하이라이트-닫고-다시-올리면", e2e: "H-1", title: "하이라이트 · 닫고 다시 올리면", claim: "닫고 다시 올리면 그 흔적이 체인에 남아 드러난다" },
-  { key: "2-2-하이라이트-빠진-주기", e2e: "H-2", title: "하이라이트 · 빠진 주기", claim: "끝난 주기인데 유효한 기록이 없으면 빈 칸(기록 없음)으로 보인다" },
-  { key: "2-3-하이라이트-바로잡기와-중복", e2e: "H-3", title: "하이라이트 · 바로잡기와 중복 등록", claim: "지우지 않고 바로잡는 기록을 덧붙이고, 같은 자산의 두 번 등록은 양쪽에 표시한다" },
+  { key: "2-장면2-한-주기에-한-건", e2e: "E2E-02", title: "장면 2. 한 주기에 한 건", claim: "같은 주기를 다른 값으로 다시 올리면 거부되고, 닫고 다시 올리면 그 흔적이 체인에 남아 드러난다" },
+  { key: "2-1-하이라이트1-닫고-다시-올리면", e2e: "B.3-1", title: "하이라이트 1. 닫고 다시 올리면", claim: "닫고 다시 올리면 그 흔적이 체인에 남아 드러난다" },
+  { key: "2-2-하이라이트2-빠진-주기", e2e: "B.3-1", title: "하이라이트 2. 빠진 주기", claim: "약속한 주기에 기록이 빠지면 빈 칸으로 그대로 보입니다" },
+  { key: "2-3-하이라이트3-4-바로잡기와-중복", e2e: "B.3-1", title: "하이라이트 3·4. 바로잡기와 중복 등록", claim: "잘못 올린 기록은 지울 수 없다 · 같은 자산이 두 번 등록돼 있으면 양쪽 모두에 표시한다" },
   { key: "3-장면5-찾아서-접촉한다", e2e: "E2E-05", title: "장면 5. 찾아서 접촉한다", claim: "증권사는 실적이 쌓인 자산을 한곳에서 찾아 보유자에게 접촉한다" },
-  { key: "3-1-하이라이트-전달함", e2e: "H-4", title: "하이라이트 · 전달함", claim: "원본은 보유자의 컴퓨터에서 잠근 다음에만 서버로 가고, 서버는 열어 볼 수 없다" },
+  { key: "3-1-하이라이트5-전달함", e2e: "B.3-1", title: "하이라이트 5. 전달함", claim: "우리 서버에 맡긴 원본은 우리도 열어 볼 수 없어야 한다" },
   { key: "4-장면3-고칠-수-없다", e2e: "E2E-03", title: "장면 3. 고칠 수 없다", claim: "체인에는 해시만 있지만 원본의 변조는 잡힌다" },
-  { key: "4-1-하이라이트-묶음-대조와-확인서", e2e: "H-5", title: "하이라이트 · 묶음 대조와 확인서", claim: "묶음 파일 하나로 기록 전체를 대조하고, 결과를 확인서 한 장으로 뽑는다" },
+  { key: "4-1-하이라이트6-묶음-대조와-확인서", e2e: "B.3-1", title: "하이라이트 6. 묶음 대조와 확인서", claim: "받은 묶음 파일 하나로 기록 전체와 한 번에 대조하고, 결과를 확인서 한 장으로 뽑는다" },
   { key: "5-장면4-저희를-믿지-않아도-된다", e2e: "E2E-04", title: "장면 4. 저희를 믿지 않아도 된다", claim: "운영자는 기록을 고치거나 숫자를 꾸밀 수 없다" },
 ];
 /** 확대: 다가가고 물러나는 시간(초)과 가장 큰 배율 */
@@ -199,10 +200,16 @@ html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:transpar
 #cap{position:absolute;left:50%;transform:translateX(-50%);max-width:1200px;width:max-content;background:rgba(13,17,23,.9);color:#fff;border-left:8px solid #e3b341;border-radius:12px;padding:18px 30px 18px 26px;box-shadow:0 8px 30px rgba(0,0,0,.45)}
 #cap .t{font-size:32px;font-weight:800;line-height:1.35;word-break:keep-all}
 #cap .s{margin-top:8px;font-size:17px;color:#e3b341}
+#note{display:none;position:absolute;left:40px;right:40px;background:#f6f8fa;color:#1f2328;border-left:6px solid #57606a;border-radius:6px;padding:10px 16px;font-size:20px;font-weight:700;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+#note small{display:block;margin-top:4px;font-size:13px;font-weight:400;color:#57606a}
 #band{position:absolute;left:0;right:0;bottom:0;height:44px;background:#ffd43b;color:#111;border-top:4px solid #111;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800}
-</style></head><body><div id="cap"><div class="t"></div><div class="s"></div></div><div id="band">⚠ 개발망에서 모의 자료로 동작 중</div>
+</style></head><body><div id="cap"><div class="t"></div><div class="s"></div></div><div id="note"><span class="n"></span><small>화면의 안내 문장(글자 그대로)을 확대 화면에 덧그림</small></div><div id="band">⚠ 개발망에서 모의 자료로 동작 중</div>
 <script>
-window.caption = (text, from, top) => {
+window.caption = (text, from, top, note) => {
+  const n = document.getElementById("note");
+  n.style.display = note ? "block" : "none";
+  n.querySelector(".n").textContent = note || "";
+  if (top) { n.style.bottom = "60px"; n.style.top = ""; } else { n.style.top = "20px"; n.style.bottom = ""; }
   const c = document.getElementById("cap");
   c.querySelector(".t").textContent = text;
   c.querySelector(".s").textContent = from;
@@ -290,7 +297,7 @@ for (const [i, s] of scenes.entries()) {
       let cur = `zr${j}`;
       for (const [k, f] of focus.entries()) {
         const p = plans[k];
-        await capPage.evaluate(([t, from, top]) => window.caption(t, from, top), [f.text, `${f.from} · 발표 자료 초안`, p.capTop]);
+        await capPage.evaluate(([t, from, top, note]) => window.caption(t, from, top, note), [f.text, `${f.from} · 발표 자료 초안`, p.capTop, f.note ?? ""]);
         const png = join(fdir, `cap-${j}-${k}.png`);
         await capPage.screenshot({ path: png, omitBackground: true });
         inputs.push("-loop", "1", "-framerate", "25", "-t", (v.dur + 1).toFixed(3), "-i", png);
