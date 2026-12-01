@@ -66,7 +66,7 @@ export async function revokeHolderIxs(c: Chain, signer: Address, reason: number)
 }
 
 export async function blockTimeOf(sig: string): Promise<number> {
-  const tx = await rpc.getTransaction(sig as never, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }).send();
+  const tx = await rpc.getTransaction(sig as never, { commitment: "confirmed", maxSupportedTransactionVersion: 0, encoding: "json" }).send();
   return Number(tx!.blockTime);
 }
 

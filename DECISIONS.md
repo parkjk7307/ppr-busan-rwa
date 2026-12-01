@@ -61,6 +61,10 @@
 | D-54 | 서버에 닿지 않으면 SCR-01·02·03은 3.5절 문구를 보이고 체인에서 직접 읽어 계산함. 서버 응답을 못 받았거나 NOT_CONFIRMED이면 그 거래가 만드는 계정이 체인에 생겼는지 직접 확인해 확정으로 보임 | 점검 보고서 A-26. 4번 탭 3.5절 "조회는 체인에서 직접 읽어 계속할 수 있다" | apps/web/components/screens, TxProgress.tsx | 정함 |
 | D-55 | TC-JDG-10의 비교 범위: 판정 결과의 칸 10개를 글자 단위로 비교하고 intro·introPublic은 뺌. 서버의 computedAt과 slot을 그대로 넣어 다시 계산 | 점검 보고서 A-16 | apps/web/lib/recalc.ts | 정함 |
 | D-56 | SCR-05 주기 목록은 최근 100개 주기만 확인. SCR-07에 체인 등록은 됐는데 이름 저장이 실패하면 "이름 다시 넣기" 단추. SCR-04는 등록되지 않은 지갑도 막지 않고 안내만 함(D-10과 같은 쪽, 점검 보고서 A-10) | 조회 비용. 체인과 서버가 어긋났을 때 되돌릴 길 | apps/web/components/screens | 사람 확인 필요 (A-10) |
+| D-57 | TC-N-02의 "저장소 검색" 명령으로 `pnpm audit:repo`를 둠. 범위는 전체 커밋 이력, index, 추적 안 된 파일이고, 씨앗에서 만든 공개키가 맞는 열쇠 모양만 발견으로 셈 | 7-1 11절이 명령을 정하지 않음(점검 보고서 A-28). audit:* 이름과 맞춤. 서명 64바이트 같은 오탐을 거르려고 | scripts/audit-repo.ts, package.json | 정함 |
+| D-58 | audit:chain이 찾는 값은 scripts/lib/demo-data.ts 한곳에서 가져옴(회사 이름, 식별값 여러 꼴, seed 입금액 9개의 숫자 글자와 정수 꼴). 기록 계정이 없거나 seed 자산이 없으면 끝난 값 2(전제 미충족) | 빈 체인에서 "깨끗함"으로 끝나지 않게 | scripts/audit-chain.ts, scripts/lib/audit.ts, demo-data.ts | 정함 |
+| D-59 | audit:server는 apps/relay/data 전부(relay.db, requests.log, handoffs/)에서 PPR-PLAINTEXT-CHECK, 원본 파일 이름(기본 deposit.csv, deposit-edited.csv, 나머지는 인자), 잠기지 않은 묶음의 흔적(manifest.json, ppr-bundle)을 UTF-8·UTF-16LE·base64로 찾고, handoffs/ 파일이 PPR1로 시작하는지 봄 | 점검 보고서 B-18(6번 탭의 범위). 묶음은 압축 없이 담겨 평문이 그대로 보임 | scripts/audit-server.ts | 정함 |
+| D-60 | TC-N-03 측정은 `pnpm test:speed`(기록 500건, API-03 첫 응답과 다시 계산 시간)로 하고 따로 띄운 시험용 체인에서 돌림 | 기록 500건이 함께 쓰는 체인의 목록을 느리게 하지 않게 | tests/speed.ts, tests/vitest.speed.config.ts | 정함 |
 | D-10 | W0를 먼저 시험용 체인(개발망의 증명 규격 프로그램을 복제)에서 돌렸다. 개발망 결과는 SOL을 받은 뒤 다시 돌려 확정한다 | 개발망의 명령줄 SOL 지급이 닫혀 있음("The RPC faucet is closed on this cluster"). 웹 지급처(faucet.solana.com)는 사람이 받아야 함 | W0-결과.md | 개발망에서 확정함 (2026-12-01) |
 
 ## 쓴 도구의 버전 (CLAUDE.md 7절, 7-1번 탭 13.3절)

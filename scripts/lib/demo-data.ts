@@ -69,3 +69,16 @@ export function mockFile(assetIndex: number, item: number, period: number, varia
   if (item === ITEM.VERIFICATION) lines.push(`점검 결과,${variant ? "재점검" : "정상"}`);
   return new TextEncoder().encode(lines.join("\n") + "\n");
 }
+
+/**
+ * audit:chain(TC-N-01, REQ-N-02)이 "체인에 없어야 한다"고 찾는 금액. 시연 스크립트가 모의 원본에 넣는 금액 전부다.
+ * - seed: 입금 항목, 자산 0~2, 주기 0 ~ SEED_ENDED_PERIODS−1, variant 0 (seed.ts)
+ * - demo:upload: 가동 항목만 올려 금액이 들어가지 않음 (demo-upload.ts, ITEM_CODE = 가동)
+ * 값은 mockAmount 하나에서 나오므로 금액 계산을 바꾸면 여기도 함께 바뀐다 (Claude가 정함, W10-1)
+ */
+export function demoAmounts(): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < DEMO_ASSETS.length; i++)
+    for (let p = 0; p < SEED_ENDED_PERIODS; p++) out.push(mockAmount(i, p));
+  return out;
+}

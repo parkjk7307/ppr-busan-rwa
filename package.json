@@ -9,7 +9,11 @@
     "keys:init": "tsx scripts/keys-init.ts",
     "setup:chain": "tsx scripts/setup-chain.ts",
     "seed": "tsx scripts/seed.ts",
-    "demo:upload": "tsx scripts/demo-upload.ts"
+    "demo:upload": "tsx scripts/demo-upload.ts",
+    "audit:chain": "tsx scripts/audit-chain.ts",
+    "audit:server": "tsx scripts/audit-server.ts",
+    "audit:repo": "tsx scripts/audit-repo.ts",
+    "test:speed": "vitest run --config tests/vitest.speed.config.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
