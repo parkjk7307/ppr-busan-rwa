@@ -34,6 +34,8 @@ describe("2.1 서명자", () => {
     expect(iss.registeredAt).toBe(await blockTimeOf(sig));
     expect(iss.revokedAt).toBe(0);
     expect((await fetchCredential(rpc, c.credential)).data.authorizedSigners).toContain(h.address);
+    // 정리: 함께 쓰는 시험용 체인의 서명자 목록이 쌓여 거래 크기 한도를 넘지 않게 해지해 둠 (DECISIONS.md D-35)
+    await send(c.admin, await revokeHolderIxs(c, h.address, 3));
   });
 
   it("TC-ISS-02 운영자가 아닌 사람의 등록은 거부되고 아무것도 바뀌지 않음", async () => {
