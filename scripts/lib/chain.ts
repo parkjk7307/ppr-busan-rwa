@@ -48,11 +48,25 @@ export function wsUrlOf(rpcUrl: string): string {
   return u.toString();
 }
 
+/**
+ * 개발망 쓰기 잠금 (팀 운영 규칙, DECISIONS D-105). 내 컴퓨터의 시험용 체인이 아닌 곳에 거래를 보내려면
+ * PPR_DEVNET_WRITE=1을 직접 켜야 한다. 개발망은 담당자 한 명만 쓰고, 다른 팀원이나 AI가 모르고 기록을 올려
+ * 시연 자료와 충돌하는 일(올라간 기록은 지울 수 없음)을 막기 위함. 읽기는 막지 않는다.
+ */
+export function assertChainWriteAllowed(rpcUrl: string): void {
+  if (isLocalUrl(rpcUrl) || process.env.PPR_DEVNET_WRITE === "1") return;
+  throw new Error(
+    `개발망 쓰기를 멈췄습니다. 이 명령은 ${rpcUrl}에 거래를 보내려 했고, 개발망은 담당자만 씁니다(협업-규칙.md 7절). ` +
+    "내 컴퓨터의 시험용 체인에서 하려면 RPC_URL=http://127.0.0.1:8899를 붙이세요. 개발망 담당자라면 PPR_DEVNET_WRITE=1을 붙여 다시 실행하세요.",
+  );
+}
+
 export function connect(rpcUrl: string): Conn {
   const rpc = createSolanaRpc(rpcUrl);
   const rpcSubscriptions = createSolanaRpcSubscriptions(wsUrlOf(rpcUrl));
   const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
   const send: Send = async (feePayer, ixs) => {
+    assertChainWriteAllowed(rpcUrl);
     const { value: bh } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
     const msg = pipe(
       createTransactionMessage({ version: 0 }),
