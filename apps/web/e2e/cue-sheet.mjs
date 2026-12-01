@@ -3,11 +3,12 @@
 // - 화면에서 일어나는 일: 장면 기록의 시험 자막(step)과 시험이 실행한 명령($), 끝남, 보낸 신호. 모두 시험이 실제로 적은 것
 // - 할 말: 시험 자막에 붙은 say(narration.ts). 원문 줄은 발표 자료 초안 B.3에 그 글자가 실제로 있는지 여기서 다시 확인하고, 없으면 〔원문에서 찾지 못함〕을 붙인다.
 //   B.3에 꼭 맞는 줄이 없어 Claude가 적은 줄은 〔제안〕으로 보인다.
-// - 4번 탭 3.3절의 쓰지 않는 말이 표에 들어가면 경고를 찍는다(make-video는 멈추지 않음).
+// - 결정적 순간(focus: 확대와 큰 자막)과 중계 서버 꺼짐·켜짐(server)도 줄로 적는다.
+// - 4번 탭 3.3절의 쓰지 않는 말과 발표에서 하지 않는 말("막는다" D-11, "비용을 줄인다")이 표에 들어가면 알린다(make-video가 경고를 찍고 끝 코드 1).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 
-const FORBIDDEN = ["총점", "별점", "우량", "안전", "적합", "인증", "보증", "점수", "등급", "신뢰도"];
+const FORBIDDEN = ["총점", "별점", "우량", "안전", "적합", "인증", "보증", "점수", "등급", "신뢰도", "막는다", "막습니다", "비용을 줄인다", "비용을 줄입니다"];
 
 const mmss = (t) => { t = Math.max(0, Math.floor(t)); return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
 const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\n/g, " ");
@@ -46,6 +47,12 @@ export function writeCueSheet(o) {
         rows.push(`| ${at} | ${cell(s.title)} | 터미널 칸: \`$ ${cell(shortCmd(e.display))}\`${e.background ? " (뒤에서 계속 돎)" : ""} | (말을 이어 감) |`);
       } else if (e.kind === "exit" && !/relay-e2e/.test(e.display)) {
         rows.push(`| ${at} | ${cell(s.title)} | 터미널 칸: 명령 끝남 (${e.signal ? `신호 ${e.signal}` : `코드 ${e.code}`}, ${e.seconds.toFixed(1)}초) | — |`);
+      } else if (e.kind === "focus") {
+        const ok = draftText.includes(e.text);
+        if (!ok) notFound++;
+        rows.push(`| ${at} | ${cell(s.title)} | **확대와 큰 자막**${e.window && s.data.windows.length > 1 ? ` [${cell(e.window)}]` : ""}: “${cell(e.text)}” (${cell(e.from)}, ${(e.ms / 1000).toFixed(1)}초)${ok ? "" : " 〔원문에서 찾지 못함〕"} | (자막을 읽거나 잠깐 멈춤) |`);
+      } else if (e.kind === "server") {
+        rows.push(`| ${at} | ${cell(s.title)} | ${e.state === "off" ? "**중계 서버 꺼짐**: 중계 서버 로그 칸이 붉게 바뀜" : "중계 서버 다시 켜짐"} | — |`);
       } else if (e.kind === "signal") {
         rows.push(`| ${at} | ${cell(s.title)} | 터미널 칸: ${cell(e.target)}에 ${e.signal}를 보냄 | — |`);
       }
@@ -59,10 +66,11 @@ export function writeCueSheet(o) {
 >
 > - 영상: \`${rel(o.video)}\` · 길이 ${mmss(o.total)} · 찍은 빠르기: ${modeText} · 만든 때 ${new Date().toISOString()}
 > - **시각**은 이어 붙인 영상에서 그 일이 시작하는 분:초입니다. 할 말은 그 시각에 말하기 시작합니다.
-> - **할 말**의 따옴표 글은 \`산출물/발표-자료-초안.md\` B.3의 문장을 그대로 옮긴 것이고 괄호 안이 그 자리입니다. B.3의 "하는 일" 칸은 지시문 꼴이라 발표 때는 말하는 꼴로 바꿔 말합니다. 〔제안〕은 B.3에 꼭 맞는 줄이 없어 Claude가 적은 짧은 문장이라 팀이 확인해야 합니다.
+> - **할 말**의 따옴표 글은 \`산출물/발표-자료-초안.md\` B.3·B.3-1(하이라이트)의 문장을 그대로 옮긴 것이고 괄호 안이 그 자리입니다. B.3의 "하는 일" 칸은 지시문 꼴이라 발표 때는 말하는 꼴로 바꿔 말합니다. 〔제안〕은 B.3에 꼭 맞는 줄이 없어 Claude가 적은 짧은 문장이라 팀이 확인해야 합니다.
 > - 사람 속도 모드는 할 말 한 줄을 1초에 약 6.5글자로 말할 만큼(2.5~8초) 화면을 멈춥니다. "(말을 이어 감)"은 명령이 도는 동안 앞의 말을 이어 가는 자리입니다.
 > - 장면 1의 주기(60초)가 끝나기를 기다리는 동안 터미널 칸에 남은 초가 실제로 찍힙니다. 기다리는 길이는 찍을 때마다 다릅니다.
-> - "한 주기에 한 건"은 "체인이 막는다"고 말하지 않고 "닫고 다시 올리면 그 흔적이 체인에 남아 드러난다"고 말합니다(D-11).
+> - "한 주기에 한 건"과 하이라이트 1은 D-11대로 "닫고 다시 올리면 그 흔적이 체인에 남아 드러난다"고 말합니다.
+> - **확대와 큰 자막**은 영상을 만들 때 덧그린 것입니다(제품 화면에는 없음). 큰 자막은 발표 자료 초안 B.3·B.3-1의 주장 문장 그대로이고, 확대한 동안 화면 아래에 모의 띠를 덧그립니다.
 > - 자료는 모두 모의이고, 서명은 시험용 지갑으로 해서 실제 지갑 앱의 승인 창은 나오지 않습니다.
 
 ## 장면 순서
