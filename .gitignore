@@ -11,3 +11,7 @@ addresses.localnet.json
 
 # 시연 대본 통합 시험의 실행 결과(영상 원본, 시험 결과, 시험용 중계 서버 저장소)
 apps/web/e2e/out/
+
+# 접속점 주소처럼 API 키가 든 환경 설정 파일은 올리지 않음 (REQ-N-03과 같은 취지)
+.env
+.env.*
