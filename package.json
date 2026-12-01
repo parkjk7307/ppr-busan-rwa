@@ -6,7 +6,10 @@
   "scripts": {
     "test": "pnpm -r --if-present test",
     "w0": "tsx scripts/w0-check.ts",
-    "keys:init": "tsx scripts/keys-init.ts"
+    "keys:init": "tsx scripts/keys-init.ts",
+    "setup:chain": "tsx scripts/setup-chain.ts",
+    "seed": "tsx scripts/seed.ts",
+    "demo:upload": "tsx scripts/demo-upload.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

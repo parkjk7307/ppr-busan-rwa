@@ -9,7 +9,7 @@ export const EMPTY_HASH: Uint8Array = new Uint8Array(32);
 
 /**
  * W0에서 정해지는 값 (CLAUDE.md 7절). 값을 한곳에 모아 두고, W0 결과가 나오면 여기만 고친다.
- * 아래는 7-1번 탭 5.5절의 예상값이며 W0 5번 확인 전이다.
+ * 아래는 7-1번 탭 5.5절의 예상값이고, W0 5번에서 시험용 체인과 개발망 둘 다 이 값으로 확인했다 (W0-결과.md, 2026-12-01).
  */
 export const RECORD_ACCOUNT = {
   size: 244,
@@ -26,5 +26,5 @@ export const RECORD_ACCOUNT = {
   },
 } as const;
 
-/** 만료 값 (S-02). W0 6번에서 0이 받아들여지면 0을 쓴다. 2100-01-01 00:00:00 UTC */
+/** 만료 값 (S-02). W0 6번에서 0이 받아들여져 기록에는 0을 쓴다. 0이 거부될 때를 위한 값으로만 남겨 둔다. 2100-01-01 00:00:00 UTC */
 export const FAR_EXPIRY = 4102444800;

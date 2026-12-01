@@ -1,0 +1,27 @@
+{
+  "name": "@ppr/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build"
+  },
+  "dependencies": {
+    "@ppr/core": "workspace:*",
+    "@ppr/crypto": "workspace:*",
+    "@ppr/judge": "workspace:*",
+    "@solana/kit": "5.5.1",
+    "@solana/react": "5.5.1",
+    "@wallet-standard/react": "1.0.3",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sas-lib": "1.0.10"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0"
+  }
+}

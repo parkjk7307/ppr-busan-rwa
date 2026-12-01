@@ -1,0 +1,21 @@
+{
+  "name": "@ppr/relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "start": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "@ppr/core": "workspace:*",
+    "@ppr/judge": "workspace:*",
+    "@solana/kit": "5.5.1",
+    "better-sqlite3": "13.2.0",
+    "fastify": "5.12.8",
+    "sas-lib": "1.0.10"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0"
+  }
+}

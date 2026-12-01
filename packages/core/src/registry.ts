@@ -34,7 +34,7 @@ export const accountDisc = (name: string) => sha256(enc.encode(`account:${name}`
 
 class W {
   parts: number[] = [];
-  bytes(b: Uint8Array | readonly number[]) { this.parts.push(...b); return this; }
+  bytes(b: ArrayLike<number>) { this.parts.push(...Array.from(b)); return this; }
   u8(n: number) { this.parts.push(n & 0xff); return this; }
   u32(n: number) { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n, true); return this.bytes(b); }
   addr(a: Address) { return this.bytes(addrEnc.encode(a)); }

@@ -6,3 +6,4 @@ export * from "./data";
 export * from "./period";
 export * from "./addresses";
 export * from "./registry";
+export * from "./bundle";

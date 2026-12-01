@@ -7,3 +7,4 @@ target/
 test-ledger/
 data/
 *.log
+addresses.localnet.json

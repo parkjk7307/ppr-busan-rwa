@@ -20,6 +20,25 @@
 | D-13 | 체인 통합 시험은 Solana 기본 시험용 체인으로 돌린다: `anchor test --validator legacy` | Anchor 1.x의 기본 시험용 체인은 surfpool인데, 6번 탭 3.1절은 "증명 규격을 개발망에서 복제해 올린 시험용 체인"이고 Anchor.toml의 복제 설정은 Solana 기본 시험용 체인에서 동작함. 이 클라우드 환경은 IPv6가 없어 Anchor의 포트 검사가 늘 "사용 중"으로 나오므로, 여기서는 시험용 체인을 직접 띄우고 `pnpm exec vitest run --config tests/vitest.config.ts`로 같은 시험을 돌림 | Anchor.toml, tests/vitest.config.ts | 정함 |
 | D-14 | W1의 체인 시험에 7-1번 탭 4.2절의 거부 조건(6001~6008)을 확인하는 줄을 더함 | 4.2절이 오류 번호와 뜻을 정했는데 6번 탭에 이를 확인하는 케이스가 없음(점검 보고서 A-28). 새 기능이 아니라 정해진 동작의 확인이라 더함. TC 번호는 붙이지 않음 | tests/issuer.ts, tests/asset.ts | 정함 |
 | D-15 | 프로그램을 개발망에 올릴 때 `solana program deploy --use-rpc`를 쓴다 | 이 클라우드 환경은 HTTPS 프록시만 나갈 수 있어 기본 방식(검증 노드로 직접 QUIC 전송)이 "Max retries exceeded"로 실패함. 실패하며 남은 임시 계정은 닫아 SOL을 돌려받음 | 7번 탭 부록 A의 배포 단계 | 정함 |
+| D-16 | 7-1번 탭 7절 표의 깨진 이름을 `encryptBundle(bytes)`, `decryptBundle(blob, fileKey)`로 읽는다 | 표 안의 백틱이 깨져 이름이 갈라져 있음(점검 보고서 B-22) | packages/crypto/src/file.ts | 정함 |
+| D-17 | `encryptBundle`은 `{ blob, fileKey }`(파일 열쇠는 원시 32바이트)를 돌려주고, 20MB 제한은 서버(API-04)가 본다. `wrapKey`는 spki 바이트와 CryptoKey를 둘 다 받고 결과가 256바이트가 아니면 오류 | 7-1은 "암호문과 파일 열쇠를 돌려줌"만 적음. 보유자는 API-07에서 받은 spki로 바로 감싸야 함 | packages/crypto/src/file.ts, wrap.ts | 정함 |
+| D-18 | 열쇠 함수에 지갑 인자를 더함(`exportKeyBackup(pair, wallet)`, `storeEncKeyPair(pair, wallet)`, `importKeyBackup(file, wallet)`)과 보관한 열쇠를 읽는 `loadEncKeyPair(wallet)`을 더함. 사본은 pkcs8 원바이트, 파일 이름 `ppr-enc-key-<지갑 앞 4자>.key`, IndexedDB에는 꺼낼 수 없게 들여온 개인키와 공개키를 둠 | 파일 이름과 보관 열쇠에 지갑이 필요하고, 14.3절 "보관해 둔 개인키로 unwrapKey"와 SCR-08 "이 브라우저에 개인키가 없으면"에 읽기 함수가 필요함 | packages/crypto/src/keys.ts | 사람 확인 필요 |
+| D-19 | `buildBundle`은 담기 전에 nonce·docHash·파일 크기를 다시 계산해 맞지 않거나 같은 nonce가 둘이면 거부한다. `parseBundle`은 해시를 맞춰 보지 않는다(바뀐 원본은 대조에서 "불일치"로 드러나야 함, TC-VFY-04) | 틀린 소금이 든 묶음은 체인의 해시를 영영 대조할 수 없게 함 | packages/core/src/bundle.ts | 사람 확인 필요 |
+| D-20 | 묶음 안 파일 이름은 `/`와 `\`를 `_`로 바꾼 이름을 ZIP 자리와 manifest 둘 다에 쓴다. `parseBundle`이 형식 오류로 보는 것은 15.1절의 셋(format, version, 파일 없음)에 ZIP 아님·manifest 없음·JSON 아님·칸 모양 틀림·같은 nonce 둘을 더함. `BundleError.index`로 몇 번째 묶음이 문제인지 알림 | 점검 보고서 A-20의 빈 곳. 15.2절에서 화면이 문제 파일을 알려야 함 | packages/core/src/bundle.ts | 정함 |
+| D-21 | 증빙 묶음 파일 이름의 시각(YYYYMMDD-HHmmss)은 한국 시각(UTC+9) | 문서가 시간대를 정하지 않았고, 화면의 시각은 한국 시각(4번 탭 3.4절) | packages/core/src/bundle.ts | 사람 확인 필요 |
+| D-22 | 판정기의 함수 이름(`checkRecord`, `signerFlags`, `summarize`, `duplicateRows`, `closedProbes`, `loadJudgeInput` 등)과 6.5절을 맡는 `closed.ts`를 새로 둠. 입력에 기록 주소마다 만들기·닫기 이력을 담는 `history` 칸을 더함 | 7-1에는 `judgeAsset`만 이름이 있고 6.5절의 파일과 입력 칸이 없음. D-11로 6.5절이 필수가 됨 | packages/judge/src | 정함 |
+| D-23 | 기록의 올라간 시각은 "지금 계정을 만든 마지막 만들기 거래의 블록 시각"으로 읽는다(닫은 적이 없으면 7-1 5.5절의 "가장 오래된 거래"와 같음). 거래 이력은 성공한 거래만 보고 증명 규격 명령의 구분값(만들기 6·10, 닫기 7·11)으로 가린다 | 5.5절 그대로면 닫고 다시 올린 기록이 처음 시각으로 보여 1번 탭 9절 "올라간 시각은 실제로 올린 시각"과 어긋나고, 주소만 넣은 거래로 시각을 앞당길 수 있음 | packages/judge/src/load.ts | 사람 확인 필요 |
+| D-24 | `closed` 표시는 "그 주기 자리의 보유자 기록 주소에 닫기 거래가 있었음". 기록이 없는 줄이면 닫힌 기록, 있는 줄이면 닫은 뒤 다시 올린 기록(세되 표시만 붙임). 찾는 범위는 6.5절 문장대로 유효한 기록이 없는 끝난 주기마다 정정 순번 0 주소 하나와 지금 있는 기록의 이력 | 05의 표시 목록 안에서 새 이름을 만들지 않으려고. 점검 보고서 A-18도 함께 풀림. 정정 기록만 닫은 경우, 끝나지 않은 주기의 닫기는 찾지 못함(조회 비용) | packages/judge/src/closed.ts, summary.ts | 사람 확인 필요 |
+| D-25 | 판정의 계산 시각(now)보다 뒤의 것(기록, 닫기, 같은 식별값 등록, 해지, 약속 판)은 모두 없는 것으로 본다 | 05 3.4절 "그 시각보다 뒤에 올라온 기록은 빼고"를 넓힘. 브라우저가 서버의 computedAt으로 다시 계산할 때 결과가 갈리지 않게 함(TC-JDG-10) | packages/judge/src | 정함 |
+| D-26 | 끝난 약속 판에서 그 판 안에 끝나지 못한 주기를 가리키는 기록은 규칙 밖(RULE-03). 설정에 없는 양식의 기록도 RULE-03. 정정 순번이 1 이상인데 사유가 0인 기록은 규칙 밖으로 보지 않음 | 점검 보고서 A-11: 그대로면 어디에도 안 나와 1번 탭 5.3절 "숨기지 않습니다"와 어긋남. 7-1 S-07과 같은 갈래. A-3의 사유 0은 근거 문서가 없음 | packages/judge/src/validity.ts, load.ts | 사람 확인 필요 |
+| D-27 | 05 3.4절에서 비어 있던 출력 모양: `outOfRuleRecords`는 `outOfRule` 바로 뒤, 한 줄은 `{record, item, version, index, signer, createdAt, rule}`(rule은 "RULE-03"/"RULE-04"). periods는 끝 시각·항목·판·주기 번호 순, items는 항목 코드 순(periodSec은 now에 시작한 판 가운데 그 항목이 든 가장 나중 판의 값), duplicates는 자기 자신을 빼고 등록 시각·주소 순, `corrected`는 정정 순번이 0보다 크면 true. `slot`은 입력값 그대로 | 점검 보고서 A-14, A-16 | packages/judge/src/types.ts, index.ts, summary.ts | 정함 |
+| D-28 | 주소표 기본 이름: 시험용 체인(127.0.0.1, localhost)은 `addresses.localnet.json`(저장소에 올리지 않음), 그 밖은 `addresses.devnet.json`. `ADDRESSES_FILE`이 있으면 그것. 형식은 `{program, credential, schemas[3], config}`(항목 n의 양식이 n−1번째). `RPC_URL` 기본값은 개발망. 등록부 프로그램 주소는 `REGISTRY_PROGRAM_ID` → `target/idl/registry.json` → 상수 순 | 시험용 체인에서 돌려도 개발망 주소표를 덮어쓰지 않게. 5.1절이 담을 것만 정하고 형식은 정하지 않음. `target/`은 저장소에 없음 | scripts/lib/chain.ts | 정함 |
+| D-29 | 양식 `description`은 양식 이름과 같게. 이미 있는 계정이 기대와 다르면(관리 열쇠, 양식의 칸, 설정 내용) setup이 멈춤. setup·보유자 등록·자산 등록의 비용은 관리 열쇠, 기록의 비용은 fee-payer | 5.1절에 description 값이 없음. 틀린 주소표를 쓰지 않으려고. 4.2절 "스크립트에서는 관리 열쇠", 5.3절 중계 서버의 자리 | scripts/lib/chain.ts | 정함 |
+| D-30 | seed의 "자산 3건(가동 60초, 입금 60초, 검증 300초)"을 보유자마다 자산 1건, 각 자산의 약속에 가동 60·입금 60·검증 300이 모두 든 것으로 읽음. 이름 `모의 선사 A/B/C`, 식별값 `SCR-MOCK-0001~0003`. `SEED_PERIOD_SEC`는 기본 주기 P만 바꾸고 검증은 5P. 항목마다 주기 0~2 가운데 끝난 것만 올림 | 장면 1이 holder-1의 첫 자산에서 가동(demo:upload)과 입금(1-4)을 모두 씀. 다시 돌려도 기록이 무한히 늘지 않게 | scripts/lib/demo-data.ts, scripts/seed.ts | 사람 확인 필요 |
+| D-31 | seed와 demo:upload의 원본은 메모리의 모의 CSV이고 파일과 소금은 디스크에 저장하지 않음 | `data/`는 audit:server가 검사하는 곳이고, 장면 3은 화면에서 올린 deposit.csv를 씀 | scripts/seed.ts, demo-upload.ts | 정함 |
+| D-32 | demo:upload에 `--once`(한 주기만 올리고 끝남)를 더함. 주기 길이는 체인의 자산 계정에서 읽고, 밀린 주기는 채우지 않음 | 7-3 1-3의 "한 주기 돌린 뒤". 7-1 10절에 없는 플래그라 범위 확인 필요. 7-3의 5초 주기와 맞추려고(점검 보고서 A-5) | scripts/demo-upload.ts | 사람 확인 필요 |
+| D-33 | `--scene2`의 대상 항목은 가동. 7-1 10절(순위 3)을 7-3 2-2의 입금(순위 4)보다 앞에 둠. 그래서 e2e 2-2가 SCR-03에서 여는 기록은 가동 기록 | 점검 보고서 A-5 | scripts/demo-upload.ts | 사람 확인 필요 |
+| D-34 | 체인 시험의 공통 준비(tests/helpers.ts)가 스크립트와 같은 함수(scripts/lib/chain.ts)를 씀 | 계산을 두 곳에 두지 않으려고 | tests/helpers.ts | 정함 |
 | D-10 | W0를 먼저 시험용 체인(개발망의 증명 규격 프로그램을 복제)에서 돌렸다. 개발망 결과는 SOL을 받은 뒤 다시 돌려 확정한다 | 개발망의 명령줄 SOL 지급이 닫혀 있음("The RPC faucet is closed on this cluster"). 웹 지급처(faucet.solana.com)는 사람이 받아야 함 | W0-결과.md | 개발망에서 확정함 (2026-12-01) |
 
 ## 쓴 도구의 버전 (CLAUDE.md 7절, 7-1번 탭 13.3절)
@@ -46,6 +65,9 @@
 | 무엇 | 주소 | 날짜 |
 |---|---|---|
 | 등록부 프로그램 | `6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku` (권한자: admin `2CNjhV8m7qvsVrEVKb217QTokK4jdLaGBJGrx8aCareP`) | 2026-12-01 |
+| 서비스용 발급 권한 `ppr-registry-v1` | `KUjsHqUK6hyCezggFsbdtGEKukUQGJVf1xKgVFuPre6` | 2026-12-01 |
+| 양식 3개 (가동·입금·검증) | `ABQw1iewhuwHQhGdiv7zJwor4nDd8uHqSfutAr6s2jUV`, `9gjqft8ssjvx8RW5RSBKMkdNjQ6KkXkURm7YgrFJWDDx`, `5XtjJPnUrjxYvTUuZvtsaoDSMVdCpyftRJJT71uiBH6h` | 2026-12-01 |
+| 설정 계정 | `EBqv54HKMawDAooyqS4uktgTJUNiGBLjr4aZBj7BeV41` (주소표 addresses.devnet.json) | 2026-12-01 |
 | W0 시험용 발급 권한과 양식 | `DzNV7yvMsizGTGzTfdiFVikbnMvcHWPn7up11HrkLDEg`, `r4PsvnJHm2VpKemET9RpSNxoLHJBcLS5NssoeAMfVZZ` (D-07, 서비스용 아님) | 2026-12-01 |
 
 프로그램의 열쇠 파일(`target/deploy/registry-keypair.json`, 사본 `keys/registry-program.json`)은 저장소에 올리지 않습니다. 이 열쇠를 잃으면 프로그램 주소를 새로 만들어야 하고, 개발망의 프로그램을 고쳐 올리는 데는 권한자(admin) 열쇠가 필요합니다.

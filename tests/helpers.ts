@@ -1,64 +1,34 @@
 // 체인 통합 시험의 공통 준비. 시험용 체인에 증명 규격을 복제해 올린 상태에서 시작 (6번 탭 3.1절)
-import { readFileSync, existsSync } from "node:fs";
+// 설정(5.1절)과 등록·해지 거래(4.3절)는 스크립트와 같은 함수(scripts/lib/chain.ts)를 쓴다
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createKeyPairSignerFromBytes, type Address, type Instruction, type KeyPairSigner } from "@solana/kit";
 import {
-  appendTransactionMessageInstructions, createKeyPairSignerFromBytes, createSolanaRpc, createSolanaRpcSubscriptions,
-  createTransactionMessage, getSignatureFromTransaction, lamports, pipe, sendAndConfirmTransactionFactory,
-  setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
-  type Address, type Instruction, type KeyPairSigner,
-} from "@solana/kit";
-import {
-  deriveCredentialPda, deriveSchemaPda, fetchMaybeCredential, fetchMaybeSchema, fetchCredential,
-  getCreateCredentialInstruction, getCreateSchemaInstruction, getChangeAuthorizedSignersInstruction,
-} from "sas-lib";
-import { SCHEMA_NAME, configPda, initConfigIx, issuerPda, registerIssuerIx, revokeIssuerIx, nameHash } from "@ppr/core";
+  connect, ensureChain, fundLocal, programId as scriptProgramId, registerHolderIxs as libRegisterHolderIxs,
+  revokeHolderIxs as libRevokeHolderIxs,
+} from "../scripts/lib/chain";
 
+export { CREDENTIAL_NAME, LAYOUT, FIELD_NAMES } from "../scripts/lib/chain";
 export const ROOT = join(import.meta.dirname, "..");
 export const RPC_URL = process.env.ANCHOR_PROVIDER_URL ?? process.env.RPC_URL ?? "http://127.0.0.1:8899";
-export const rpc = createSolanaRpc(RPC_URL);
-const rpcSubscriptions = createSolanaRpcSubscriptions(RPC_URL.replace(/^http/, "ws").replace(":8899", ":8900"));
-const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
-
-export const CREDENTIAL_NAME = "ppr-registry-v1"; // 7-1번 탭 5.1절
-export const LAYOUT = Uint8Array.from([4, 4, 0, 2, 0, 4, 4, 0]); // 7-1번 탭 5.2절
-export const FIELD_NAMES = ["assetA", "assetB", "version", "period", "correction", "docHashA", "docHashB", "reason"];
+const conn = connect(RPC_URL);
+export const rpc = conn.rpc;
 
 export function programId(): Address {
-  const idl = join(ROOT, "target", "idl", "registry.json");
-  if (process.env.REGISTRY_PROGRAM_ID) return process.env.REGISTRY_PROGRAM_ID as Address;
-  if (!existsSync(idl)) throw new Error("target/idl/registry.json 없음. anchor build 먼저");
-  return JSON.parse(readFileSync(idl, "utf8")).address as Address;
+  return scriptProgramId();
 }
 
 export async function key(name: string): Promise<KeyPairSigner> {
   return createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(join(ROOT, "keys", `${name}.json`), "utf8"))));
 }
 
+/** 잔액이 1 SOL보다 적으면 5 SOL을 받아 둠 (시험은 늘 시험용 체인에서 돎) */
 export async function fund(...who: KeyPairSigner[]) {
-  for (const w of who) {
-    const bal = (await rpc.getBalance(w.address).send()).value;
-    if (bal < 1_000_000_000n) {
-      const sig = await rpc.requestAirdrop(w.address, lamports(5_000_000_000n)).send();
-      for (let i = 0; i < 30; i++) {
-        const st = (await rpc.getSignatureStatuses([sig]).send()).value[0];
-        if (st?.confirmationStatus === "confirmed" || st?.confirmationStatus === "finalized") break;
-        await new Promise((r) => setTimeout(r, 500));
-      }
-    }
-  }
+  await fundLocal({ ...conn, local: true }, ...who.map((w) => w.address));
 }
 
 export async function send(feePayer: KeyPairSigner, ixs: Instruction[]): Promise<string> {
-  const { value: bh } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
-  const msg = pipe(
-    createTransactionMessage({ version: 0 }),
-    (m) => setTransactionMessageFeePayerSigner(feePayer, m),
-    (m) => setTransactionMessageLifetimeUsingBlockhash(bh, m),
-    (m) => appendTransactionMessageInstructions(ixs, m),
-  );
-  const tx = await signTransactionMessageWithSigners(msg);
-  await sendAndConfirm(tx as Parameters<typeof sendAndConfirm>[0], { commitment: "confirmed" });
-  return getSignatureFromTransaction(tx);
+  return conn.send(feePayer, ixs);
 }
 
 /** 거래 실패에서 Anchor 오류 번호(6000~)를 꺼냄 */
@@ -75,51 +45,24 @@ export async function accountBytes(a: Address): Promise<Uint8Array | null> {
 
 export interface Chain { program: Address; admin: KeyPairSigner; feePayer: KeyPairSigner; credential: Address; schemas: Address[]; config: Address }
 
-/** 5.1절의 설정을 시험용 체인에 한 번 해 둠 (이미 있으면 건너뜀) */
+/** 5.1절의 설정을 시험용 체인에 한 번 해 둠 (이미 있으면 건너뜀). pnpm setup:chain과 같은 함수 */
 export async function setupChain(): Promise<Chain> {
   const program = programId();
   const admin = await key("admin");
   const feePayer = await key("fee-payer");
   await fund(admin, feePayer);
-  const [credential] = await deriveCredentialPda({ authority: admin.address, name: CREDENTIAL_NAME });
-  const ixs: Instruction[] = [];
-  if (!(await fetchMaybeCredential(rpc, credential)).exists)
-    ixs.push(getCreateCredentialInstruction({ payer: admin, credential, authority: admin, name: CREDENTIAL_NAME, signers: [] }));
-  const schemas: Address[] = [];
-  for (const code of [1, 2, 3]) {
-    const [schema] = await deriveSchemaPda({ credential, name: SCHEMA_NAME[code], version: 1 });
-    schemas.push(schema);
-    if (!(await fetchMaybeSchema(rpc, schema)).exists)
-      ixs.push(getCreateSchemaInstruction({ payer: admin, authority: admin, credential, schema, name: SCHEMA_NAME[code],
-        description: SCHEMA_NAME[code], fieldNames: FIELD_NAMES, layout: LAYOUT }));
-  }
-  if (ixs.length) await send(admin, ixs);
-  const config = await configPda(program);
-  if (!(await accountBytes(config)))
-    await send(admin, [initConfigIx({ programId: program, admin, payer: admin, config, credential, schemas })]);
+  const { credential, schemas, config } = await ensureChain(conn, program, admin);
   return { program, admin, feePayer, credential, schemas, config };
 }
 
-/** ISS-01: CH-01과 CH-07을 한 거래에 (4.3절) */
+/** ISS-01: CH-01과 CH-07을 한 거래에 (4.3절). 관리 열쇠가 서명하고 냄 */
 export async function registerHolderIxs(c: Chain, signer: Address, name: string): Promise<Instruction[]> {
-  const cred = await fetchCredential(rpc, c.credential);
-  const issuer = await issuerPda(c.program, signer);
-  return [
-    registerIssuerIx({ programId: c.program, admin: c.admin, payer: c.admin, config: c.config, issuer, signer, nameHash: nameHash(name) }),
-    getChangeAuthorizedSignersInstruction({ payer: c.admin, authority: c.admin, credential: c.credential,
-      signers: [...cred.data.authorizedSigners.filter((s) => s !== signer), signer] }),
-  ];
+  return libRegisterHolderIxs(rpc, { program: c.program, admin: c.admin, payer: c.admin, credential: c.credential, config: c.config }, signer, name);
 }
 
 /** ISS-02: CH-07과 CH-02를 한 거래에 (4.3절) */
 export async function revokeHolderIxs(c: Chain, signer: Address, reason: number): Promise<Instruction[]> {
-  const cred = await fetchCredential(rpc, c.credential);
-  const issuer = await issuerPda(c.program, signer);
-  return [
-    getChangeAuthorizedSignersInstruction({ payer: c.admin, authority: c.admin, credential: c.credential,
-      signers: cred.data.authorizedSigners.filter((s) => s !== signer) }),
-    revokeIssuerIx({ programId: c.program, admin: c.admin, config: c.config, issuer, reason }),
-  ];
+  return libRevokeHolderIxs(rpc, { program: c.program, admin: c.admin, payer: c.admin, credential: c.credential, config: c.config }, signer, reason);
 }
 
 export async function blockTimeOf(sig: string): Promise<number> {
