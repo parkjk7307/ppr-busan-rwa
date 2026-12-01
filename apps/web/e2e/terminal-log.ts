@@ -6,7 +6,8 @@
 //  - exit  : 그 명령이 끝난 때의 종료 코드나 신호, 걸린 시간 (시험 도구가 적는 끝남 표시)
 //  - signal: 시험 도구가 프로세스에 보낸 신호 (장면 4의 "중계 서버를 끔"은 명령이 아니라 SIGTERM이라 따로 적음)
 //  - relay : 이 시험만의 중계 서버(relay-e2e.ts, 포트 8791)의 stdout/stderr 한 줄 (요청 기록 등, 받은 글자 그대로)
-//  - step  : 시험 자막(장면의 단계 설명). 예전에는 화면 위의 "[시험 자막]" 띠였고, 지금은 영상의 단계 칸에만 보인다
+//  - step  : 시험 자막(장면의 단계 설명). 예전에는 화면 위의 "[시험 자막]" 띠였고, 지금은 영상의 단계 칸에만 보인다.
+//            say는 그 단계에서 발표자가 말할 줄(narration.ts). 영상에는 그리지 않고 시연 대본 시간표(산출물/시연-대본-시간표.md)에만 쓴다
 // 시각 t는 그 장면의 첫 브라우저 창 영상이 시작한 때부터의 초(소수 셋째 자리). 창이 둘인 장면 5는 창마다 시작 시각(start)을 따로 적는다.
 // 저장: 장면이 통과하면 산출물/시연-영상/<장면 파일 이름>.터미널.json, 실패하면 apps/web/e2e/out/video-failed/에.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -18,7 +19,7 @@ export type TermEvent = { t: number } & (
   | { kind: "exit"; id: number; display: string; code: number | null; signal: string | null; seconds: number }
   | { kind: "signal"; pid: number; signal: string; target: string }
   | { kind: "relay"; stream: "stdout" | "stderr"; text: string }
-  | { kind: "step"; window: string; title: string; lines: string[] }
+  | { kind: "step"; window: string; title: string; lines: string[]; say?: { text: string; from: string } }
 );
 
 export type SceneFile = {
@@ -26,6 +27,8 @@ export type SceneFile = {
   startedAt: string;
   duration: number;
   passed: boolean;
+  /** 찍은 빠르기: human = 사람 속도 녹화 모드(E2E_HUMAN=1, pnpm demo:video), fast = 보통의 pnpm e2e */
+  mode: "human" | "fast";
   windows: { label: string; video: string; start: number }[];
   events: TermEvent[];
 };
@@ -82,8 +85,8 @@ class SceneLog {
   relayLines(stream: "stdout" | "stderr") {
     return splitter((text) => this.add({ t: this.now(), kind: "relay", stream, text }));
   }
-  step(window: string, title: string, lines: string[]) {
-    this.add({ t: this.now(), kind: "step", window, title, lines });
+  step(window: string, title: string, lines: string[], say?: { text: string; from: string }) {
+    this.add({ t: this.now(), kind: "step", window, title, lines, ...(say ? { say } : {}) });
   }
 
   /** 장면을 끝내고 JSON으로 저장 (창을 모두 닫은 뒤 부름) */
@@ -92,7 +95,8 @@ class SceneLog {
     this.active = false;
     if (!this.t0) return;
     const file: SceneFile = {
-      scene: this.name, startedAt: this.startedAt, duration: this.now(), passed, windows: this.windows, events: this.events,
+      scene: this.name, startedAt: this.startedAt, duration: this.now(), passed,
+      mode: process.env.E2E_HUMAN === "1" ? "human" : "fast", windows: this.windows, events: this.events,
     };
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${this.name}.터미널.json`), JSON.stringify(file, null, 1) + "\n");

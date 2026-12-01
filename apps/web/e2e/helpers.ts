@@ -3,7 +3,7 @@
 // - 서버에 직접 묻는 확인(셋째 지갑의 API-07 등)은 같은 본인 확인(7-1번 탭 8.2절)을 Node에서 거쳐 부른다.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Download, type Page } from "@playwright/test";
+import { expect, type Download, type Locator, type Page } from "@playwright/test";
 import { createKeyPairFromBytes, getAddressFromPublicKey, signBytes } from "@solana/kit";
 
 export const ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -19,18 +19,22 @@ export async function keyAddress(name: string): Promise<string> {
   return getAddressFromPublicKey(kp.publicKey);
 }
 
+/** 누름과 파일 고르기를 어떻게 하나. 기본은 Playwright 그대로. 시연 영상의 사람 속도 모드는 human.ts의 ACT(마우스를 옮겨 누름)를 넘김 */
+export type Acts = { click: (l: Locator) => Promise<void>; file: (l: Locator, path: string) => Promise<void> };
+const PLAIN: Acts = { click: (l) => l.click(), file: (l, p) => l.setInputFiles(p) };
+
 /** 시험용 지갑으로 연결하고 역할을 읽을 때까지 기다림 */
-export async function connect(page: Page, name: string) {
-  await page.getByTestId("wallet-connect").click();
-  await page.getByTestId("test-wallet-key-file").setInputFiles(join(KEYS, `${name}.json`));
+export async function connect(page: Page, name: string, act: Acts = PLAIN) {
+  await act.click(page.getByTestId("wallet-connect"));
+  await act.file(page.getByTestId("test-wallet-key-file"), join(KEYS, `${name}.json`));
   await expect(page.getByTestId("wallet-status")).toHaveAttribute("data-address", await keyAddress(name));
   await expect(page.getByTestId("wallet-role")).not.toHaveText(/확인 중/);
 }
 
 /** 주소를 새로 열고(지갑이 사라짐) 필요하면 다시 연결 */
-export async function open(page: Page, path: string, wallet?: string) {
+export async function open(page: Page, path: string, wallet?: string, act: Acts = PLAIN) {
   await page.goto(path);
-  if (wallet) await connect(page, wallet);
+  if (wallet) await connect(page, wallet, act);
 }
 
 /** 모든 화면에서 함께 보는 것 (7-3번 탭 3절 끝): 모의 띠, 쓰지 않는 말이 없음 */

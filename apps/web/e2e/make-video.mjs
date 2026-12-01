@@ -17,10 +17,16 @@
 // 결과: 이어 붙인 영상은 산출물/시연-영상/시연-다섯-장면-이어붙임.mp4, 장면별 합친 영상은 apps/web/e2e/out/video-composed/(저장소에 올리지 않음).
 // 장면 영상이나 장면 기록이 다 있지 않거나 ffmpeg가 없으면 만들지 않고 그 이유만 알린다(예전 mp4는 그대로 둠).
 // 쓰는 법: node apps/web/e2e/make-video.mjs   (pnpm e2e가 시험을 모두 통과한 뒤 부름. 시험을 다시 돌리지 않고 영상만 다시 만들 때도 이것만)
+//
+// 발표 영상은 사람 속도 녹화 모드(`pnpm demo:video`, E2E_HUMAN=1)로 찍은 장면 영상으로 만든다. 그 모드의 브라우저 영상에는 시험이 얹은 마우스 화살표와
+// 누름 물결이 보인다(human.ts). 이 파일은 두 모드를 가리지 않고 같은 방법으로 합친다.
+// 영상을 만들 때마다 시연 대본 시간표(산출물/시연-대본-시간표.md, cue-sheet.mjs)도 새로 써서 시각이 늘 이 영상과 맞게 한다.
+// 이어 붙인 영상이 19.5MB를 넘으면(저장소의 한 파일 20MB 한도) 화질 값(CRF)을 3씩 올려 다시 만든다(가장 높게 34). 처음 값은 25, 환경 변수 E2E_VIDEO_CRF로 바꿈.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
+import { writeCueSheet } from "./cue-sheet.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 const DIR = process.env.E2E_VIDEO_DIR ?? join(ROOT, "산출물", "시연-영상");
@@ -28,6 +34,9 @@ const OUT = join(DIR, "시연-다섯-장면-이어붙임.mp4");
 const WORK = join(import.meta.dirname, "out");
 const FRAMES = join(WORK, "video-frames");
 const COMPOSED = join(WORK, "video-composed");
+const CUE_SHEET = process.env.E2E_CUE_SHEET ?? join(ROOT, "산출물", "시연-대본-시간표.md");
+const DRAFT = join(ROOT, "산출물", "발표-자료-초안.md");
+const LIMIT_MB = 19.5;
 const W = 1920;
 const H = 1080;
 
@@ -162,6 +171,8 @@ window.renderAt = (T) => {
 };
 </script></body></html>`;
 
+const CRF0 = Number(process.env.E2E_VIDEO_CRF ?? 25);
+
 // ───────────── 장면마다: 그림을 찍고 브라우저 영상을 얹음 ─────────────
 rmSync(FRAMES, { recursive: true, force: true });
 mkdirSync(COMPOSED, { recursive: true });
@@ -171,6 +182,7 @@ await page.setContent(PAGE);
 await page.evaluate(() => document.fonts.ready);
 
 const composed = [];
+const encodes = []; // 장면마다 ffmpeg 인자 (CRF만 바꿔 다시 만들 수 있게)
 for (const [i, s] of scenes.entries()) {
   const layout = s.data.windows.length > 1 ? LAYOUT_TWO : LAYOUT_ONE;
   const vids = s.data.windows.map((w) => ({ ...w, path: join(DIR, w.video), dur: probe(join(DIR, w.video)) }));
@@ -203,8 +215,10 @@ for (const [i, s] of scenes.entries()) {
   });
   parts.push(`[${last}]format=yuv420p[v]`);
   const out = join(COMPOSED, `${s.key}.mp4`);
-  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...inputs, "-filter_complex", parts.join(";"), "-map", "[v]",
-    "-t", dur.toFixed(3), "-r", "25", "-c:v", "libx264", "-preset", "medium", "-crf", "25", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], { stdio: "inherit" });
+  const args = (crf) => ["-hide_banner", "-loglevel", "error", "-y", ...inputs, "-filter_complex", parts.join(";"), "-map", "[v]",
+    "-t", dur.toFixed(3), "-r", "25", "-c:v", "libx264", "-preset", "medium", "-crf", String(crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", out];
+  encodes.push(args);
+  execFileSync("ffmpeg", args(CRF0), { stdio: "inherit" });
   const ev = s.data.events;
   log(`${s.title}: ${dur.toFixed(1)}초, 그림 ${times.length}장, 명령 ${ev.filter((e) => e.kind === "cmd").length}개, 출력 ${ev.filter((e) => e.kind === "out").length}줄, 중계 서버 로그 ${ev.filter((e) => e.kind === "relay").length}줄 → ${out}`);
   composed.push(out);
@@ -214,7 +228,22 @@ await browser.close();
 // ───────────── 장면을 이어 붙임 (같은 설정으로 만들었으므로 다시 만들지 않고 이음) ─────────────
 const listFile = join(COMPOSED, "list.txt");
 writeFileSync(listFile, composed.map((f) => `file '${f}'`).join("\n") + "\n");
-execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", OUT], { stdio: "inherit" });
+const concat = () => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", OUT], { stdio: "inherit" });
+concat();
+let crf = CRF0;
+let mb = statSync(OUT).size / 1024 / 1024;
+while (mb > LIMIT_MB && crf < 34) {
+  crf = Math.min(34, crf + 3);
+  log(`${mb.toFixed(1)}MB로 ${LIMIT_MB}MB를 넘어 화질 값 CRF ${crf}로 다시 만듦`);
+  for (const args of encodes) execFileSync("ffmpeg", args(crf), { stdio: "inherit" });
+  concat();
+  mb = statSync(OUT).size / 1024 / 1024;
+}
 rmSync(FRAMES, { recursive: true, force: true });
-const mb = statSync(OUT).size / 1024 / 1024;
-log(`${OUT} (${probe(OUT).toFixed(1)}초, ${mb.toFixed(1)}MB)${mb > 20 ? " · 20MB를 넘음: .gitignore에 넣어야 함" : ""}`);
+const total = probe(OUT);
+log(`${OUT} (${total.toFixed(1)}초, ${mb.toFixed(1)}MB, CRF ${crf})${mb > 20 ? " · 20MB를 넘음: 저장소에 올리기 전에 줄여야 함" : ""}`);
+
+// ───────────── 시연 대본 시간표 (이 영상의 시각 그대로) ─────────────
+const cue = writeCueSheet({ root: ROOT, out: CUE_SHEET, video: OUT, draft: DRAFT, scenes, durations: composed.map(probe), total });
+log(`시연 대본 시간표 ${CUE_SHEET} (줄 ${cue.rows}개, 〔제안〕 ${cue.proposals}개${cue.notFound ? `, 원문에서 찾지 못한 줄 ${cue.notFound}개` : ""})`);
+if (cue.forbidden.length) log(`경고: 시간표에 쓰지 않는 말 ${cue.forbidden.join(", ")} (narration.ts나 시험 자막을 고쳐야 함)`);
