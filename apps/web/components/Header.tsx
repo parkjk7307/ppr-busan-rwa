@@ -2,13 +2,13 @@
 // 위쪽 틀: 서비스 이름, 역할 메뉴, 지갑 연결 (7-2번 탭 V-01, W6-1)
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { MENU } from "@/lib/menu";
+import { visibleMenu } from "@/lib/menu";
 import { useWallet, WalletConnect } from "./WalletProvider";
 
 export function Header() {
   const { roles } = useWallet();
   const path = usePathname();
-  const visible = MENU.filter((m) => m.role === "all" || (m.role === "holder" && roles?.holder) || (m.role === "admin" && roles?.admin));
+  const visible = visibleMenu(roles);
   return (
     <header className="top">
       <div className="top-inner">

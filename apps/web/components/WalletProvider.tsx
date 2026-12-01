@@ -139,7 +139,7 @@ export function WalletConnect() {
   const solana = wallets.filter((w) => w.chains.some((c) => c.startsWith("solana:")) && w.features.includes("standard:connect"));
 
   if (wallet) {
-    const roleText = roles === null ? (rolesError ? "역할 모름" : "역할 확인 중") : [roles.admin && "운영자", roles.holder && "보유자"].filter(Boolean).join(", ") || "등록된 역할 없음";
+    const roleText = roles === null ? (rolesError ? "역할 모름" : "역할 확인 중") : [roles.admin && "운영자", roles.holder && "보유자"].filter(Boolean).join(", ") || "열람자"; // 운영자도 보유자도 아닌 지갑은 열람자 (DECISIONS.md D-50)
     return (
       <div className="wallet" data-testid="wallet-status" data-address={wallet.address} data-kind={wallet.kind}>
         <span className="wallet-name">{wallet.name}</span>

@@ -28,7 +28,7 @@ const STEPS: { key: Exclude<TxStep, "idle" | "error">; label: string }[] = [
   { key: "confirmed", label: "확정됨" },
 ];
 
-export type TxKind = "record" | "asset" | "issuer" | "revoke";
+export type TxKind = "record" | "asset" | "issuer" | "revoke" | "commitment";
 
 export interface RunOptions {
   wallet: WalletApi;
@@ -39,6 +39,8 @@ export interface RunOptions {
   build: () => Promise<{ wire: Uint8Array; target?: Address }>;
   /** 만든 계정이 이미 있으면 확정으로 볼지 (계정을 만드는 거래만 true) */
   targetCreates?: boolean;
+  /** 계정을 만들지 않는 거래(약속 변경)에서, 서버의 답을 받지 못했을 때 체인에 반영됐는지 직접 확인하는 함수 */
+  confirmCheck?: () => Promise<boolean>;
 }
 
 export function useTx() {
@@ -79,6 +81,8 @@ export function useTx() {
       if (unknown && o.targetCreates && target && (await accountBytes(target).catch(() => null))) {
         signature = (e instanceof ApiError && typeof e.body.signature === "string" ? e.body.signature : null)
           ?? (await creationSignature(target).catch(() => null)) ?? undefined;
+      } else if (unknown && o.confirmCheck && (await o.confirmCheck().catch(() => false))) {
+        signature = e instanceof ApiError && typeof e.body.signature === "string" ? e.body.signature : undefined;
       } else {
         return done({ step: "error", failedAt: "sent", error: txErrorText(e, o.kind) });
       }

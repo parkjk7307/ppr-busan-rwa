@@ -2,11 +2,13 @@
 // SCR-04 자산 등록 (4번 탭 SCR-04, 7-1번 탭 9.3절 "SCR-04 등록"). 시안이 없어 4번 탭 표의 위에서 아래 순서로 놓음:
 // 자산 정보 → 약속 → 확인 → 내 자산.
 // 실제 식별값은 이 브라우저에서 해시로 바꾸고, 체인과 서버에는 해시만 간다(AST-01 ②).
-// 이 묶음(W6)에서 만들지 않은 것: 내 자산의 "약속 변경"(W9, AST-02)과 "소개 고치기"(W16, CON-01) 단추. 내 자산 표에 그 작업이 더한다.
+// 내 자산의 줄마다 "약속 변경"(W9-1, AST-02)과 "소개 고치기"(W16-1, CON-01) 단추. 누르면 표 아래에 그 영역이 열린다(HolderAssetTools.tsx).
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { Address } from "@solana/kit";
-import { ASSET_SIZE, ASSET_TYPE_LABEL, ITEM_LABEL, MAX_ITEMS, assetPda, idHash, toHex, type AssetAccount, type Item } from "@ppr/core";
+import { ASSET_SIZE, ASSET_TYPE_LABEL, ITEM_LABEL, MAX_ITEMS, assetPda, idHash, toHex, type AssetAccount } from "@ppr/core";
+import { checkItems, type CommitRow } from "@/lib/commit";
+import { CommitmentChange, IntroEdit } from "./HolderAssetTools";
 import { PROGRAM_ID } from "@/lib/config";
 import { accountBytes, listAssets, rentFor } from "@/lib/chain";
 import { formatPeriodSec } from "@/lib/format";
@@ -18,25 +20,9 @@ import { Time } from "@/components/Time";
 import { TxProgress, useTx } from "@/components/TxProgress";
 import { useWallet } from "@/components/WalletProvider";
 
-interface Row { code: string; periodSec: string }
-const U32_MAX = 0xffffffff;
+type Row = CommitRow;
 /** 4번 탭 SCR-04 시연용 바로 넣기: 가동 1분, 입금 1분, 검증 5분 */
 const DEMO_ROWS: Row[] = [{ code: "1", periodSec: "60" }, { code: "2", periodSec: "60" }, { code: "3", periodSec: "300" }];
-
-/** 서명 전 검사. 체인의 거부 조건(7-1번 탭 4.2절 6003~6006)과 같은 문구 */
-function checkItems(rows: Row[]): { items: Item[] } | { error: string } {
-  if (rows.length === 0) return { error: "기록할 항목을 하나 이상 고르세요." };
-  if (rows.length > MAX_ITEMS) return { error: "항목은 4개까지입니다." };
-  const items: Item[] = [];
-  for (const r of rows) {
-    if (!r.code) return { error: "기록할 항목을 하나 이상 고르세요." };
-    const p = Number(r.periodSec);
-    if (!Number.isInteger(p) || p < 1 || p > U32_MAX) return { error: "주기 길이는 1초 이상이어야 합니다." };
-    items.push({ code: Number(r.code), periodSec: p });
-  }
-  if (new Set(items.map((i) => i.code)).size !== items.length) return { error: "같은 항목을 두 번 넣을 수 없습니다." };
-  return { items };
-}
 
 export function HolderAssets() {
   const { wallet, roles } = useWallet();
@@ -49,6 +35,7 @@ export function HolderAssets() {
   const [registered, setRegistered] = useState<Address | null>(null);
   const [mine, setMine] = useState<{ address: Address; asset: AssetAccount }[] | null>(null);
   const [mineTick, setMineTick] = useState(0);
+  const [tool, setTool] = useState<{ kind: "commit" | "intro"; asset: Address } | null>(null);
   const tx = useTx();
 
   // 입력하는 대로 식별값 해시를 보임 (계산은 core의 idHash)
@@ -175,6 +162,7 @@ export function HolderAssets() {
             등록했습니다. 자산 주소 <Addr value={registered} testId="asset-registered-address" />{" "}
             <Link href={`/asset/${registered}`}>자산 상세 열기</Link>
             <p>이 주소 또는 식별값을 열람자에게 알려 주면 조회할 수 있습니다.</p>
+            <p>아래 내 자산에서 "소개 고치기"로 소개를 적어 공개하면, 자산 목록에서 이 자산이 소개와 함께 보입니다.</p>
           </div>
         )}
       </section>
@@ -183,7 +171,7 @@ export function HolderAssets() {
         <h2>내 자산</h2>
         {mine === null ? <p className="muted">읽는 중…</p> : mine.length === 0 ? <p className="muted">이 지갑으로 등록한 자산이 없습니다.</p> : (
           <table className="list">
-            <thead><tr><th>자산 주소</th><th>종류</th><th>등록 시각</th><th>지금 약속</th></tr></thead>
+            <thead><tr><th>자산 주소</th><th>종류</th><th>등록 시각</th><th>지금 약속</th><th /></tr></thead>
             <tbody>
               {mine.map((m) => {
                 const cur = m.asset.versions[m.asset.versions.length - 1];
@@ -193,12 +181,23 @@ export function HolderAssets() {
                     <td>{ASSET_TYPE_LABEL[m.asset.assetType] ?? m.asset.assetType}</td>
                     <td><Time sec={m.asset.registeredAt} /></td>
                     <td>{cur?.items.map((i) => `${ITEM_LABEL[i.code] ?? i.code} ${formatPeriodSec(i.periodSec)}`).join(", ")} <span className="muted small">({m.asset.versions.length}판)</span></td>
+                    <td>
+                      <div className="row">
+                        <button type="button" className="btn btn-small btn-ghost" data-testid="commit-change-button" aria-pressed={tool?.kind === "commit" && tool.asset === m.address}
+                          onClick={() => setTool(tool?.kind === "commit" && tool.asset === m.address ? null : { kind: "commit", asset: m.address })}>약속 변경</button>
+                        <button type="button" className="btn btn-small btn-ghost" data-testid="intro-edit-button" aria-pressed={tool?.kind === "intro" && tool.asset === m.address}
+                          onClick={() => setTool(tool?.kind === "intro" && tool.asset === m.address ? null : { kind: "intro", asset: m.address })}>소개 고치기</button>
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         )}
+        {tool && mine?.find((m) => m.address === tool.asset) && (tool.kind === "commit"
+          ? <CommitmentChange key={`c-${tool.asset}`} wallet={wallet} asset={tool.asset} account={mine.find((m) => m.address === tool.asset)!.asset} onDone={() => setMineTick((t) => t + 1)} />
+          : <IntroEdit key={`i-${tool.asset}`} wallet={wallet} asset={tool.asset} />)}
       </section>
     </>
   );

@@ -1,10 +1,12 @@
 // 7-1번 탭 9.2절 lib/api.ts: 서버 주소 부르기, 표 보관과 다시 받기, 오류 code를 4번 탭 3.5절의 문구로 바꾸기.
 // 서버는 편의를 위한 것이고 서버가 주는 값 가운데 믿어야만 하는 것은 없다 (5번 탭 2절).
 // 원본 파일, 증빙 묶음, 실제 식별값은 이 파일의 어느 함수로도 보내지 않는다 (CLAUDE.md 5절, REQ-F-21).
+// 전달함(API-04)에는 브라우저가 열람자의 공개키로 잠근 암호문과 감싼 열쇠만 보낸다(uploadHandoff).
 // 요청·응답의 칸 이름은 apps/relay/src(relay.ts, assets.ts, issuers.ts, auth.ts)에 맞춘다.
 import type { JudgeResult } from "@ppr/judge";
 import { RELAY_URL } from "./config";
 import { ERR, REGISTRY_ERRORS, say } from "./messages";
+import type { ContactRequest } from "./contact";
 
 /** 서버가 돌려준 오류 {"code", "message", ...} (5번 탭 2.1절) */
 export class ApiError extends Error {
@@ -102,6 +104,39 @@ export const api = {
   saveIssuerName(token: string, pubkey: string, name: string) {
     return call<{ pubkey: string; name: string }>("POST", "/api/issuers", { pubkey, name }, token);
   },
+  /** API-03을 표와 함께: 그 자산의 보유자면 비공개 소개와 introPublic도 옴 (7-1번 탭 14.2절, 14.5절 SCR-04 소개 고치기 ①) */
+  assetAsHolder(token: string, address: string) {
+    return call<AssetDetailResponse>("GET", `/api/assets/${encodeURIComponent(address)}`, undefined, token);
+  },
+  /** API-10 소개 저장 (CON-01). 체인 거래 없이 서버에만 */
+  saveIntro(token: string, asset: string, intro: string, isPublic: boolean) {
+    return call<{ intro: string; isPublic: boolean }>("PUT", `/api/assets/${encodeURIComponent(asset)}/intro`, { intro, isPublic }, token);
+  },
+  /** API-06 접촉 요청 (CON-02). 전달함으로 받으려면 암호화 공개키(spki)와 그 지갑 서명을 base64로 */
+  createContactRequest(token: string, body: { asset: string; memo: string; encPubkey?: string; encPubkeySig?: string }) {
+    return call<{ id: number }>("POST", "/api/contact-requests", body, token);
+  },
+  /** API-07 요청 목록. holder: 내 자산에 들어온 요청, viewer: 내가 보낸 요청 */
+  contactRequests(token: string, role: "holder" | "viewer") {
+    return call<{ requests: ContactRequest[] }>("GET", `/api/contact-requests?role=${role}`, undefined, token);
+  },
+  /** API-08 승인과 거절 (CON-03) */
+  decideContactRequest(token: string, id: number, approve: boolean, contact?: string) {
+    return call<{ id: number; status: string; decidedAt: number }>("POST", `/api/contact-requests/${id}/decision`, approve ? { approve, contact } : { approve }, token);
+  },
+  /** API-04 전달함에 올리기 (ENC-04). 잠근 묶음과 감싼 열쇠만 보냄 (DECISIONS.md D-36: JSON + base64) */
+  uploadHandoff(token: string, id: number, blob: Uint8Array, wrappedKey: Uint8Array) {
+    return call<{ uploadedAt: number; expiresAt: number }>("PUT", `/api/handoffs/${id}`, { blob: bytesToBase64(blob), wrappedKey: bytesToBase64(wrappedKey) }, token, 120_000);
+  },
+  /** API-05 전달함에서 받기 (ENC-05) */
+  async downloadHandoff(token: string, id: number): Promise<{ blob: Uint8Array; wrappedKey: Uint8Array }> {
+    const r = await call<{ blob: string; wrappedKey: string }>("GET", `/api/handoffs/${id}`, undefined, token, 120_000);
+    return { blob: base64ToBytes(r.blob), wrappedKey: base64ToBytes(r.wrappedKey) };
+  },
+  /** API-11 받았음 알림. 서버가 암호문과 감싼 열쇠를 지움 */
+  handoffReceived(token: string, id: number) {
+    return call<{ state: string }>("POST", `/api/handoffs/${id}/received`, undefined, token);
+  },
 };
 
 // ───────── 표 보관과 다시 받기 (8.2절: 10분짜리 표) ─────────
@@ -119,9 +154,37 @@ export async function tokenFor(wallet: string, signMessage: (msg: Uint8Array) =>
   return v.token;
 }
 
+/** 이미 받아 둔 표가 있는가 (지갑에 서명을 새로 요청하지 않고 부를 수 있는가) */
+export function hasToken(wallet: string): boolean {
+  const t = tokens.get(wallet);
+  return !!t && t.expiresAt - 60 > Date.now() / 1000;
+}
+
+/** 표가 필요한 서버 주소를 부름. 표가 틀렸다는 답(401)이면 표를 버리고 한 번만 다시 받아 부름
+ *  (서버를 다시 켜면 표의 비밀값이 새로 만들어져 앞의 표가 틀린 것이 됨, DECISIONS.md D-39) */
+export async function withToken<T>(wallet: { address: string; signMessage: (msg: Uint8Array) => Promise<Uint8Array> }, fn: (token: string) => Promise<T>): Promise<T> {
+  const sign = (m: Uint8Array) => wallet.signMessage(m);
+  try {
+    return await fn(await tokenFor(wallet.address, sign));
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      tokens.delete(wallet.address);
+      return fn(await tokenFor(wallet.address, sign));
+    }
+    throw e;
+  }
+}
+
+export function base64ToBytes(s: string): Uint8Array {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 export function bytesToBase64(b: Uint8Array): string {
   let s = "";
-  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
   return btoa(s);
 }
 
@@ -144,7 +207,7 @@ export function isUserRejection(e: unknown): boolean {
  * 거래가 거부·실패했을 때의 화면 문구.
  * kind: record(기록 올리기)면 "이미 있음"을 3.5절 첫째 줄로 바꿈.
  */
-export function txErrorText(e: unknown, kind: "record" | "asset" | "issuer" | "revoke"): string {
+export function txErrorText(e: unknown, kind: "record" | "asset" | "issuer" | "revoke" | "commitment"): string {
   if (e instanceof ServerUnreachable) return ERR.serverDown;
   if (isUserRejection(e)) return ERR.signCancelled;
   const text = e instanceof ApiError

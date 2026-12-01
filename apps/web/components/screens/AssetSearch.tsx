@@ -2,7 +2,8 @@
 // SCR-01 자산 찾기 (4번 탭 SCR-01, 7-2번 탭 1절, 7-1번 탭 9.3절 "SCR-01 찾기").
 // 영역 순서(7-2번 탭 1절의 표): 찾기 칸 → 안내 문구 → 정렬 → 자산 목록.
 // 실제 식별값은 브라우저에서 해시로 바꾸고 해시만 서버로 보낸다(TC-QRY-01). 서버에 닿지 않으면 체인을 직접 읽는다(7-1번 탭 9.1절).
-// 목록의 "보유자가 공개한 소개의 첫 줄"(W16)과 "같은 식별값의 다른 등록 표시"(W9)는 그 작업에서 이 표에 칸을 더한다.
+// 목록의 "보유자가 공개한 소개의 첫 줄"(W16, 7-1번 탭 14.5절: 첫 줄만, 60자에서 자름, 글자 그대로)과
+// "같은 식별값의 다른 등록 표시"(W9-2, JDG-04)는 주소 칸 아래에 붙인다. 서버에 닿지 않아 체인에서 읽은 목록에는 소개가 없다.
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -13,6 +14,7 @@ import { judgeFromChain, listAssets } from "@/lib/chain";
 import { explorerAddress } from "@/lib/config";
 import { periodDays, shorten } from "@/lib/format";
 import { LIST_NOTICE, NO_ASSETS, NO_ASSETS_ID_HINT, say } from "@/lib/messages";
+import { introFirstLine } from "@/lib/contact";
 import { ErrorText, ServerDown } from "@/components/ServerDown";
 import { Time } from "@/components/Time";
 
@@ -25,16 +27,22 @@ interface Row {
   records: number;
   /** 항목마다의 최근 기록 시각 가운데 가장 늦은 것 */
   lastRecordAt: number | null;
+  /** 같은 식별값의 다른 등록 수 (JDG-04) */
+  duplicates: number;
+  /** 보유자가 공개한 소개의 첫 줄 (공개했을 때만) */
+  intro: string | null;
 }
 
 type Sort = "recent" | "period";
 
-function toRow(r: Pick<AssetListRow, "asset" | "assetType" | "registeredAt" | "computedAt" | "items">): Row {
+function toRow(r: Pick<AssetListRow, "asset" | "assetType" | "registeredAt" | "computedAt" | "items" | "duplicates"> & { intro?: string | null }): Row {
   const last = r.items.map((i) => i.lastRecordAt).filter((x): x is number => x !== null);
   return {
     asset: r.asset, assetType: r.assetType, registeredAt: r.registeredAt, computedAt: r.computedAt,
     records: r.items.reduce((n, i) => n + i.records, 0),
     lastRecordAt: last.length ? Math.max(...last) : null,
+    duplicates: r.duplicates.length,
+    intro: introFirstLine(r.intro ?? null),
   };
 }
 
@@ -181,6 +189,10 @@ export function AssetSearch() {
                   <td onClick={(e) => e.stopPropagation()}>
                     <Link href={`/asset/${r.asset}`} title={r.asset}><code>{shorten(r.asset)}</code></Link>{" "}
                     <a className="addr-explorer" href={explorerAddress(r.asset)} target="_blank" rel="noreferrer">탐색기 ↗</a>
+                    {r.duplicates > 0 && (
+                      <div><span className="badge badge-diamond" data-testid="asset-duplicate-mark" data-count={r.duplicates}><span aria-hidden>◆</span>같은 식별값의 다른 등록 {r.duplicates}건</span></div>
+                    )}
+                    {r.intro && <div className="small" data-testid="asset-intro" title="보유자가 직접 적은 글이며 플랫폼이 확인한 내용이 아닙니다">소개: {r.intro}</div>}
                   </td>
                   <td>{ASSET_TYPE_LABEL[r.assetType] ?? `종류 ${r.assetType}`}</td>
                   <td>{periodDays(r.registeredAt, r.computedAt)}일</td>

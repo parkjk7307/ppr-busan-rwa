@@ -4,7 +4,7 @@
 // 기록 내용과 비교할 원본 해시는 서버가 아니라 체인에서 직접 읽는다. 서버가 꺼져 있어도 이 화면은 동작한다(REQ-N-05, TC-VFY-03).
 // 서버는 서명자 이름(API-09)에만 쓰고, 이름은 체인의 이름 해시와 같을 때만 보인다(5번 탭 2.3절).
 // 원본 파일, 소금, 증빙 묶음은 이 브라우저 안에서만 읽고 어디에도 보내지 않는다(VFY-01).
-// "대조 확인서 뽑기"(VFY-03, W15)는 결과 아래 표시한 자리에 더한다.
+// "대조 확인서 뽑기"(VFY-03, W15-2)는 결과가 나온 뒤 결과 아래에 보인다(7-1번 탭 9.3절 ⑤, components/Certificate.tsx).
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { isAddress, type Address } from "@solana/kit";
@@ -18,6 +18,7 @@ import { CORRECTION_REASON_LABEL } from "@ppr/core";
 import { MATCH_DISCLAIMER, RULE_TEXT, say } from "@/lib/messages";
 import { usePathAddress } from "@/lib/usePathAddress";
 import { Addr } from "@/components/Addr";
+import { CertificateButton } from "@/components/Certificate";
 import { ErrorText, ServerDown } from "@/components/ServerDown";
 import { FlagBadges, StatusBadge } from "@/components/Status";
 import { Time } from "@/components/Time";
@@ -30,6 +31,8 @@ interface Detail {
   flags: Flag[];
   range: { start: number; end: number } | null;
   prev: Address | null;
+  /** 정정 전 기록의 원본 해시 (4번 탭 SCR-02 "누르면 정정 전 값과 사유") */
+  prevDocHash: Uint8Array | null;
   next: Address | null;
 }
 
@@ -62,7 +65,8 @@ async function loadDetail(address: Address): Promise<Detail | null> {
     cands.forEach((c, i) => { if (ex[i]) { if (c.which === "prev") prev = addrs[i]; else next = addrs[i]; } });
   }
   if (status.kind === "valid" && (rec.correction > 0 || next)) status = { kind: "corrected" };
-  return { rec, asset, issuer, status, flags: signerFlags(issuer ?? undefined, clock.now), range, prev, next };
+  const prevRec = prev ? await readRecord(prev).catch(() => null) : null;
+  return { rec, asset, issuer, status, flags: signerFlags(issuer ?? undefined, clock.now), range, prev, prevDocHash: prevRec?.docHash ?? null, next };
 }
 
 export function RecordDetail() {
@@ -153,7 +157,13 @@ export function RecordDetail() {
               <section className="panel" aria-label="정정 이력" data-testid="correction-history">
                 <h2>정정 이력</h2>
                 <ul>
-                  {d.prev && <li>정정 전 기록: <Link href={`/record/${d.prev}`}><code>{d.prev.slice(0, 4)}…{d.prev.slice(-4)}</code></Link></li>}
+                  {d.prev && (
+                    <li data-testid="correction-prev">
+                      정정 전 기록: <Link href={`/record/${d.prev}`}><code>{d.prev.slice(0, 4)}…{d.prev.slice(-4)}</code></Link>
+                      {d.prevDocHash && <> · 정정 전 원본 해시 {d.prevDocHash.some((b) => b !== 0) ? <Addr value={toHex(d.prevDocHash)} kind="hash" /> : <span className="muted">없음</span>}</>}
+                      {" "}· 정정 사유: {CORRECTION_REASON_LABEL[d.rec.reason] ?? d.rec.reason}
+                    </li>
+                  )}
                   {d.next && <li>이 기록을 정정한 기록: <Link href={`/record/${d.next}`}><code>{d.next.slice(0, 4)}…{d.next.slice(-4)}</code></Link></li>}
                 </ul>
               </section>
@@ -265,7 +275,13 @@ function Verify({ record }: { record: ChainRecord }) {
           )}
           {/* "일치" 옆에 늘 함께 보이는 문장 (4번 탭 SCR-03, CLAUDE.md 6절) */}
           <p className="disclaimer" data-testid="match-disclaimer">{MATCH_DISCLAIMER}</p>
-          {/* "대조 확인서 뽑기"(VFY-03, W15)가 들어갈 자리 */}
+          {/* 대조 확인서 뽑기 (VFY-03): 결과가 있을 때만 (3번 탭 VFY-03 "대조 결과가 없으면 만들 수 없다") */}
+          {result && (
+            <CertificateButton asset={record.asset} rows={[{
+              record: record.address, item: record.item, version: record.version, period: record.period, correction: record.correction,
+              createdAt: record.createdAt, fileName: result.fileName, computed: result.computed, verdict: result.verdict,
+            }]} />
+          )}
         </div>
       </div>
     </section>

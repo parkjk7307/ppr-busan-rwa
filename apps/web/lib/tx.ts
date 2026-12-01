@@ -2,7 +2,7 @@
 // 명령 만들기는 @ppr/core(등록부)와 sas-lib(증명 규격)의 함수만 쓰고, 여기서는 거래로 묶기만 한다.
 // - 기록 올리기·자산 등록: 수수료 납부자와 payer 자리를 중계 서버 공개키로 두고, 보유자만 서명한 미완성 거래를 base64로 서버에 보냄(5.3절).
 // - 보유자 등록·해지: 관리 열쇠 지갑이 수수료까지 내고 직접 보냄. 중계 서버를 거치지 않음(13.1절 S-05).
-// 약속 변경(buildChangeCommitmentTx, CH-05)은 W9(권장)의 화면에서 쓰므로 여기에 두지 않았다.
+// - 약속 변경(CH-05, W9-1): 보유자가 서명하고 수수료는 중계 서버가 냄(5.3절 끝 "약속 변경도 7~9번과 같은 방식"). 계정을 새로 만들지 않음.
 import {
   appendTransactionMessageInstructions, compileTransaction, createNoopSigner, createTransactionMessage, getBase64Decoder,
   getSignatureFromTransaction, getTransactionDecoder, getTransactionEncoder, pipe, setTransactionMessageFeePayer,
@@ -10,7 +10,7 @@ import {
 } from "@solana/kit";
 import { fetchCredential, getChangeAuthorizedSignersInstruction, getCreateAttestationInstruction } from "sas-lib";
 import {
-  assetPda, encodeRecordData, issuerPda, registerAssetIx, registerIssuerIx, revokeIssuerIx, type ConfigAccount, type Item,
+  assetPda, changeCommitmentIx, encodeRecordData, issuerPda, registerAssetIx, registerIssuerIx, revokeIssuerIx, type ConfigAccount, type Item,
 } from "@ppr/core";
 import { PROGRAM_ID } from "./config";
 import { addrBytes, bytesAddr, configPdaAddress, recordAddress, rpc } from "./chain";
@@ -67,6 +67,13 @@ export async function buildRegisterAssetTx(a: { holder: Address; assetType: numb
   const asset = await assetPda(PROGRAM_ID, a.holder, a.idHash);
   const ix = registerAssetIx({ programId: PROGRAM_ID, holder: a.holder, payer, asset, assetType: a.assetType, idHash: a.idHash, items: a.items });
   return { wire: await compile(payer, [ix]), asset };
+}
+
+/** CH-05 약속 변경 (AST-02). 보유자가 서명하고 중계 서버가 수수료를 냄. 지금 판에 끝 시각을 적고 새 판을 덧붙임(체인이 함) */
+export async function buildChangeCommitmentTx(a: { holder: Address; asset: Address; items: Item[] }): Promise<{ wire: Uint8Array }> {
+  const payer = requireRelayPayer();
+  const ix = changeCommitmentIx({ programId: PROGRAM_ID, holder: a.holder, asset: a.asset, items: a.items });
+  return { wire: await compile(payer, [ix]) };
 }
 
 /** ISS-01: register_issuer(CH-01)와 서명자 목록 바꾸기(CH-07)를 한 거래로 (7-1번 탭 4.3절). 관리 열쇠가 수수료와 비용을 냄 */

@@ -2,7 +2,9 @@
 // SCR-02 자산 상세 (4번 탭 SCR-02, 7-2번 탭 2절, 7-1번 탭 9.3절 "SCR-02 다시 계산").
 // 영역 순서(7-2번 탭 V-02): 머리(오른쪽에 "체인에서 다시 계산") → 중복 표시 → 요약 카드 → 주기 띠 → 기록 이력 → 규칙 밖 기록 → 약속 이력.
 // 자료는 API-03. 서버에 닿지 않으면 위쪽에 4번 탭 3.5절의 문구를 보이고 브라우저가 체인을 직접 읽어 계산한다(4번 탭 3.5절, 점검 보고서 A-26).
-// 이 묶음(W6)에서 만들지 않은 영역: 중복 표시 띠(W9), 소개(W16), 접촉 요청(W13), 묶음 대조 링크(W15). 각 작업이 아래 표시한 자리에 더한다.
+// 중복 표시 띠(W9-2, JDG-04)는 머리 아래(V-02). 7-2번 탭 시안에 자리가 없는 소개(W16), 접촉 요청(W13), 묶음 대조 링크(W15)는
+// 4번 탭 SCR-02 표의 순서대로 약속 이력 아래에 둔다(점검 보고서 A-23, 보고서 참고).
+// 소개는 API-03의 intro 칸이고 체인 자료가 아니라 "다시 계산"의 비교 대상이 아니다(5번 탭 2.3절). 서버에 닿지 않으면 소개는 보이지 않는다.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { isAddress, type Address } from "@solana/kit";
@@ -16,6 +18,8 @@ import { RULE_TEXT, say } from "@/lib/messages";
 import { diffJudge, pickJudge, sameJudge } from "@/lib/recalc";
 import { usePathAddress } from "@/lib/usePathAddress";
 import { Addr } from "@/components/Addr";
+import { ContactRequestArea } from "@/components/ContactRequest";
+import { INTRO_DISCLAIMER } from "@/lib/contact";
 import { PeriodStrip, StripLegend } from "@/components/PeriodStrip";
 import { ErrorText, ServerDown } from "@/components/ServerDown";
 import { FlagBadges, StatusBadge } from "@/components/Status";
@@ -33,17 +37,20 @@ export function AssetDetail() {
   const [error, setError] = useState<string | null>(null);
   const [recalc, setRecalc] = useState<Recalc | null>(null);
   const [emptyMsg, setEmptyMsg] = useState<string | null>(null);
+  /** 보유자가 공개한 소개 (API-03의 intro). 공개하지 않았거나 서버에 닿지 않으면 null */
+  const [intro, setIntro] = useState<string | null>(null);
 
   useEffect(() => {
     if (!address) return;
     let live = true;
-    setResult(null); setError(null); setRecalc(null);
+    setResult(null); setError(null); setRecalc(null); setIntro(null);
     if (!isAddress(address)) { setError(say("자산을 열지 않았습니다.", "주소의 형식이 틀립니다.", "자산 찾기에서 다시 찾으세요.")); return; }
     (async () => {
       try {
         const r = await api.asset(address);
         if (!live) return;
         setResult(pickJudge(r as unknown as Record<string, unknown>));
+        setIntro(typeof r.intro === "string" && r.intro.trim() ? r.intro : null);
         setSource("server");
         setServerDown(false);
       } catch (e) {
@@ -135,7 +142,7 @@ export function AssetDetail() {
             </div>
           </section>
 
-          {/* 중복 표시 띠 (W9 JDG-04 화면 반영)가 들어갈 자리 */}
+          <DuplicateBand result={result} />
 
           <section aria-label="요약 카드">
             <div className="cards">
@@ -156,7 +163,7 @@ export function AssetDetail() {
           <section className="panel" aria-label="주기 띠">
             <div className="spread"><h2>주기 띠</h2><StripLegend /></div>
             {result.items.map((it) => (
-              <PeriodStrip key={it.item} item={it.item} periods={byItem.get(it.item) ?? []}
+              <PeriodStrip key={it.item} item={it.item} periods={byItem.get(it.item) ?? []} versions={asset?.versions}
                 onEmpty={(p) => setEmptyMsg(`${ITEM_LABEL[p.item] ?? p.item} 주기 ${p.index}: 이 주기에는 기록이 없습니다${p.flags.includes("closed") ? " (닫힌 기록)" : ""}`)} />
             ))}
             {emptyMsg && <p className="alert alert-warn" role="status" data-testid="period-empty-msg">{emptyMsg}</p>}
@@ -166,10 +173,45 @@ export function AssetDetail() {
           <OutOfRule result={result} />
           <CommitmentHistory asset={asset} />
 
-          {/* 4번 탭 SCR-02 표의 나머지 영역이 들어갈 자리: 소개(W16), 접촉 요청(W13), 묶음 대조 링크(W15) */}
+          {/* 4번 탭 SCR-02 표의 순서: 소개(W16) → 접촉 요청(W13) → 묶음 대조(W15) */}
+          {intro !== null && (
+            <section className="panel" aria-label="소개" data-testid="intro-section">
+              <h2>보유자의 소개</h2>
+              {/* 글은 글자 그대로만 넣고 HTML이나 링크로 바꾸지 않음 (7-1번 탭 14.5절) */}
+              <p className="intro-text" data-testid="intro-text">{intro}</p>
+              <p className="disclaimer" data-testid="intro-disclaimer">{INTRO_DISCLAIMER}</p>
+            </section>
+          )}
+          <ContactRequestArea asset={result.asset} holder={asset?.holder ?? null} serverDown={serverDown} />
+          <section className="panel" aria-label="묶음 대조">
+            <h2>묶음 대조</h2>
+            <p>
+              <Link href={`/verify?asset=${result.asset}`} data-testid="bundle-verify-link">받은 증빙 묶음으로 한 번에 대조</Link>
+              <span className="muted small"> · 보유자에게서 받은 증빙 묶음 파일 하나로 이 자산의 기록 전체를 대조합니다. 파일은 서버로 가지 않습니다.</span>
+            </p>
+          </section>
         </>
       )}
     </>
+  );
+}
+
+/** 중복 표시 (4번 탭 SCR-02, 3번 탭 JDG-04): 같은 식별값의 다른 등록이 있으면 머리 아래에 띠. 어느 쪽이 진짜인지는 판정하지 않음 */
+function DuplicateBand({ result }: { result: JudgeResult }) {
+  if (result.duplicates.length === 0) return null;
+  return (
+    <section className="dup-band" role="note" aria-label="중복 표시" data-testid="duplicate-band" data-count={result.duplicates.length}>
+      <strong><span aria-hidden>◆ </span>같은 식별값으로 등록된 자산이 {result.duplicates.length}건 더 있습니다</strong>
+      <ul className="small">
+        {result.duplicates.map((d) => (
+          <li key={d.asset} data-testid="duplicate-row" data-asset={d.asset}>
+            <Link href={`/asset/${d.asset}`} title={d.asset}><code>{d.asset.slice(0, 4)}…{d.asset.slice(-4)}</code></Link>{" "}
+            <a className="addr-explorer" href={explorerAddress(d.asset)} target="_blank" rel="noreferrer">탐색기 ↗</a> · 등록 시각 <Time sec={d.registeredAt} />
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">어느 등록이 실제 자산의 것인지는 이 화면이 판단하지 않습니다. 등록 시각과 기록을 비교해 보세요.</p>
+    </section>
   );
 }
 
@@ -207,7 +249,9 @@ function HistoryTable({ result }: { result: JudgeResult }) {
                 <td><Time sec={p.createdAt} /></td>
                 <td>
                   {p.record
-                    ? (p.corrected ? <StatusBadge text="정정됨" shape="filled" value="corrected" /> : <StatusBadge text="유효" shape="filled" value="valid" />)
+                    ? (p.corrected
+                      ? <Link href={`/record/${p.record}`} title="누르면 정정 전 값과 사유를 봅니다" data-testid="history-corrected"><StatusBadge text="정정됨" shape="filled" value="corrected" /></Link>
+                      : <StatusBadge text="유효" shape="filled" value="valid" />)
                     : <StatusBadge text="기록 없음" shape="outline" value="none" />}
                   <FlagBadges flags={p.flags} />
                 </td>
