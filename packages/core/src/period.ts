@@ -1,4 +1,9 @@
 // 7-1번 탭 3.2절
+/** startsAt + k × periodSec. 주기 k가 시작하는 시각 (주기 k의 범위는 [periodStart, periodEnd)) */
+export function periodStart(startsAt: number, periodSec: number, k: number): number {
+  return startsAt + k * periodSec;
+}
+
 /** startsAt + (k + 1) × periodSec */
 export function periodEnd(startsAt: number, periodSec: number, k: number): number {
   return startsAt + (k + 1) * periodSec;

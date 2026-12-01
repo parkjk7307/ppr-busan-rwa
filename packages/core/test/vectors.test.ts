@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   normalizeId, idHash, nameHash, docHash, newSalt, recordNonce,
-  encodeRecordData, decodeRecordData, periodEnd, endedPeriods,
+  encodeRecordData, decodeRecordData, periodEnd, periodStart, endedPeriods,
   RECORD_DATA_SIZE, REC_PREFIX, ASSET_PREFIX, EMPTY_HASH, toHex,
 } from "../src/index";
 
@@ -67,6 +67,9 @@ describe("7-1번 탭 3.3절 맞춰 볼 값", () => {
   it("주기 계산", () => {
     expect(periodEnd(1000, 60, 0)).toBe(1060);
     expect(periodEnd(1000, 60, 4)).toBe(1300);
+    expect(periodStart(1000, 60, 0)).toBe(1000);
+    expect(periodStart(1000, 60, 4)).toBe(1240);
+    expect(periodStart(1000, 60, 5)).toBe(periodEnd(1000, 60, 4));
     expect(endedPeriods(1000, 60, 999)).toBe(0);
     expect(endedPeriods(1000, 60, 1059)).toBe(0);
     expect(endedPeriods(1000, 60, 1060)).toBe(1);

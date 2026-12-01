@@ -16,6 +16,10 @@ export const ISSUER_SIZE = 154;
 export const ASSET_SIZE = 226;
 /** 자산 계정 안에서 식별값 해시가 시작하는 자리 (8 + 32 + 1). 7-1번 탭 5.5절 */
 export const ASSET_ID_HASH_OFFSET = 41;
+/** 자산 계정 안에서 보유자(32바이트)가 시작하는 자리 (구분값 8 뒤). 7-1번 탭 4.1절 */
+export const ASSET_HOLDER_OFFSET = 8;
+/** 자산 계정 안에서 자산 종류(1바이트)의 자리 (8 + 32). 7-1번 탭 4.1절 */
+export const ASSET_TYPE_OFFSET = 40;
 
 export interface Item { code: number; periodSec: number }
 export interface Commitment { startsAt: number; endsAt: number; items: Item[] }
@@ -27,8 +31,9 @@ export interface AssetAccount {
   holder: Address; assetType: number; idHash: Uint8Array; registeredAt: number; versionCount: number; versions: Commitment[];
 }
 
-/** Anchor 명령 구분값: sha256("global:<이름>")의 앞 8바이트 */
-const disc = (name: string) => sha256(enc.encode(`global:${name}`)).slice(0, 8);
+/** Anchor 명령 구분값: sha256("global:<이름>")의 앞 8바이트 (중계 서버의 명령 검사도 이 함수를 씀) */
+export const instructionDisc = (name: string) => sha256(enc.encode(`global:${name}`)).slice(0, 8);
+const disc = instructionDisc;
 /** Anchor 계정 구분값: sha256("account:<이름>")의 앞 8바이트 */
 export const accountDisc = (name: string) => sha256(enc.encode(`account:${name}`)).slice(0, 8);
 
