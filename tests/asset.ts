@@ -8,7 +8,7 @@ import { SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS, deriveAttestationPda, fetch
 import { getAddressDecoder, getAddressEncoder, type Address, type KeyPairSigner } from "@solana/kit";
 // @ppr/judge는 저장소 맨 위 package.json의 의존성에 없어 경로로 부른다 (tests/record.ts와 같음)
 import { judgeAsset, loadJudgeInput } from "../packages/judge/src/index";
-import { accountBytes, anchorCode, blockTimeOf, fund, key, newHolder, rpc, send, setupChain, type Chain } from "./helpers";
+import { accountBytes, anchorCode, blockTimeOf, failureOf, fund, key, newHolder, rpc, send, setupChain, type Chain } from "./helpers";
 
 async function register(c: Chain, h: KeyPairSigner, raw: string, items: Item[]) {
   const id = idHash(1, raw);
@@ -48,9 +48,18 @@ describe("2.2 자산", () => {
     const c = await setupChain();
     const h = await newHolder();
     const raw = `SCR-2024-${Date.now() % 10000}`;
-    await register(c, h, raw, [{ code: 1, periodSec: 60 }]);
-    expect(await codeOf(register(c, h, raw, [{ code: 1, periodSec: 60 }]))).toBeDefined();
-    expect(await codeOf(register(c, h, raw.toLowerCase().replace(/-/g, " "), [{ code: 1, periodSec: 60 }]))).toBeDefined();
+    const { asset } = await register(c, h, raw, [{ code: 1, periodSec: 60 }]);
+    const before = Buffer.from((await accountBytes(asset))!);
+    // 거부의 이유가 "같은 주소의 계정이 이미 있음"인지 확인한다 (아무 오류나 통과시키지 않음).
+    // 자산 주소는 (보유자, 식별값 해시)로 정해지고, 계정 만들기(init)는 시스템 프로그램의 AccountAlreadyInUse(오류 번호 0)로 거부된다
+    for (const again of [raw, raw.toLowerCase().replace(/-/g, " ")]) {
+      expect(await assetPda(c.program, h.address, idHash(1, again))).toBe(asset); // 표기를 바꿔도 같은 주소
+      const f = await failureOf(register(c, h, again, [{ code: 1, periodSec: 60 }]));
+      expect(f, `두 번째 등록(${again})이 거부되지 않음`).toBeDefined();
+      expect(f!.code, f!.text.slice(0, 600)).toBe(0);
+      expect(f!.text).toMatch(new RegExp(`account Address \\{ address: ${asset}, base: None \\} already in use`));
+    }
+    expect(Buffer.from((await accountBytes(asset))!).equals(before)).toBe(true); // 첫 등록은 그대로
   });
 });
 

@@ -8,6 +8,7 @@ import type { Address } from "@solana/kit";
 import { WALLET_CHAIN } from "@/lib/config";
 import { TEST_WALLET_ENABLED, testWalletFromFile } from "@/lib/testWallet";
 import { detectRoles, type Roles, type WalletApi } from "@/lib/wallet";
+import { Addr } from "./Addr";
 import { Ico, Logout, User, Wallet } from "./Icon";
 
 interface WalletCtx {
@@ -144,7 +145,7 @@ export function WalletConnect() {
     return (
       <div className="wallet" data-testid="wallet-status" data-address={wallet.address} data-kind={wallet.kind}>
         <span className="wallet-name"><Ico icon={Wallet} />{wallet.name}</span>
-        <code className="wallet-addr" title={wallet.address}>{wallet.address.slice(0, 4)}…{wallet.address.slice(-4)}</code>
+        <Addr value={wallet.address} />
         <span className="wallet-role" data-testid="wallet-role"><Ico icon={User} />{roleText}</span>
         <button type="button" className="btn btn-small btn-ghost" data-testid="wallet-disconnect" onClick={disconnect}><Ico icon={Logout} />연결 끊기</button>
         {rolesError && <span className="alert-inline" role="alert">{rolesError}</span>}

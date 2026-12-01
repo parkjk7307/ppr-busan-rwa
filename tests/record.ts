@@ -14,10 +14,12 @@ import {
   partiallySignTransactionMessageWithSigners, pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
   type Address, type Instruction, type KeyPairSigner, type Transaction,
 } from "@solana/kit";
-import { deriveAttestationPda, fetchAttestation, fetchCredential, getCreateAttestationInstruction } from "sas-lib";
 import {
-  EMPTY_HASH, RECORD_ACCOUNT, assetPda, decodeAsset, decodeIssuer, docHash, encodeRecordData, idHash, issuerPda, recordNonce,
-  registerAssetIx, toHex,
+  SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS, deriveAttestationPda, fetchAttestation, fetchCredential, getCreateAttestationInstruction,
+} from "sas-lib";
+import {
+  EMPTY_HASH, RECORD_ACCOUNT, assetPda, decodeAsset, decodeIssuer, docHash, encodeRecordData, idHash, issuerPda, recordAttestationArgs,
+  recordNonce, registerAssetIx, toHex,
 } from "@ppr/core";
 // @ppr/judge는 저장소 맨 위 package.json의 의존성에 없어(고칠 권한 없음) 경로로 부른다. 같은 패키지의 같은 코드다
 import { judgeAsset, loadJudgeInput } from "../packages/judge/src/index";
@@ -40,6 +42,8 @@ async function registeredHolder(c: Chain, name: "holder-1" | "holder-2"): Promis
 }
 
 const PERIOD_SEC = 5;
+/** 증명 규격 프로그램의 오류 SignerNotAuthorized의 번호 (program/src/error.rs의 차례, 0부터) */
+const SAS_SIGNER_NOT_AUTHORIZED = 5;
 const addrBytes = (a: Address) => Uint8Array.from(getAddressEncoder().encode(a));
 const asAddr = (b: Uint8Array) => getAddressDecoder().decode(b);
 
@@ -81,15 +85,19 @@ async function registerAssetViaRelay(c: Chain, r: Relay, holder: KeyPairSigner, 
   return { asset, id, registeredAt: a.registeredAt, signature: res.body.signature as string };
 }
 
-/** CH-06 기록 올리기 명령 (7-1번 탭 5.3절의 1~6번). payer는 서버 주소만 */
+/** CH-06 기록 올리기 명령 (7-1번 탭 5.3절의 1~6번). payer는 서버 주소만. 인자는 화면·스크립트와 같은 core의 recordAttestationArgs */
 async function recordIx(c: Chain, r: Relay, signer: KeyPairSigner, asset: Address, p: { period: number; correction?: number; doc?: Uint8Array; reason?: number }) {
   const correction = p.correction ?? 0;
-  const nonce = recordNonce(addrBytes(asset), 1, 0, p.period, correction, addrBytes(signer.address));
-  const [attestation] = await deriveAttestationPda({ credential: c.credential, schema: c.schemas[0], nonce: asAddr(nonce) });
-  const data = encodeRecordData({ asset: addrBytes(asset), version: 0, period: p.period, correction, docHash: p.doc ?? EMPTY_HASH, reason: p.reason ?? 0 });
+  const { nonce, nonceAddress, credential, schema, data, expiry } = recordAttestationArgs({
+    credential: c.credential, schemas: c.schemas, asset, item: 1, version: 0, period: p.period, correction, signer: signer.address,
+    docHash: p.doc ?? EMPTY_HASH, reason: p.reason ?? 0,
+  });
+  // 고유 번호와 자료가 7-1번 탭 3.2절의 계산 그대로인지 (core 함수가 다른 값을 내면 여기서 드러남)
+  expect(toHex(nonce)).toBe(toHex(recordNonce(addrBytes(asset), 1, 0, p.period, correction, addrBytes(signer.address))));
+  expect(toHex(data)).toBe(toHex(encodeRecordData({ asset: addrBytes(asset), version: 0, period: p.period, correction, docHash: p.doc ?? EMPTY_HASH, reason: p.reason ?? 0 })));
+  const [attestation] = await deriveAttestationPda({ credential, schema, nonce: nonceAddress });
   const ix = getCreateAttestationInstruction({
-    payer: createNoopSigner(r.server.address), authority: signer, credential: c.credential, schema: c.schemas[0], attestation,
-    nonce: asAddr(nonce), data, expiry: 0,
+    payer: createNoopSigner(r.server.address), authority: signer, credential, schema, attestation, nonce: nonceAddress, data, expiry,
   });
   return { ix, attestation, data, nonce };
 }
@@ -151,6 +159,8 @@ describe("2.3 기록 (API-01을 거쳐 올림)", () => {
     const res = await viaRelay(r, [again.ix]);
     expect(res.status).toBe(422);
     expect(res.body.code).toBe("CHAIN_REJECTED");
+    // 거부의 이유가 "그 기록 주소의 계정이 이미 있음"인지 확인 (아무 거부나 통과시키지 않음)
+    expect(JSON.stringify(res.body)).toMatch(new RegExp(`account Address \\{ address: ${first.attestation}, base: None \\} already in use`));
     expect(Buffer.from((await accountBytes(first.attestation))!).equals(Buffer.from(firstBytes))).toBe(true);
   });
 
@@ -160,6 +170,10 @@ describe("2.3 기록 (API-01을 거쳐 올림)", () => {
     const res = await viaRelay(r, [x.ix]);
     expect(res.status).toBe(422);
     expect(res.body.code).toBe("CHAIN_REJECTED");
+    // 거부의 이유가 증명 규격의 SignerNotAuthorized(오류 번호 5, "The signer is not one of the Credential's authorized signers")인지 확인.
+    // 번호는 증명 규격 프로그램 소스(program/src/error.rs, 0부터 셈)의 차례이고 시험용 체인에서 실제로 나온 값과 같다
+    expect(res.body.err, JSON.stringify(res.body)).toMatchObject({ code: SAS_SIGNER_NOT_AUTHORIZED, index: 0 });
+    expect(res.body.logs).toContain(`Program ${SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS} failed: custom program error: 0x${SAS_SIGNER_NOT_AUTHORIZED.toString(16)}`);
     expect(await accountBytes(x.attestation)).toBeNull();
   });
 

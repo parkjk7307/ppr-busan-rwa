@@ -1,6 +1,6 @@
 "use client";
 // SCR-07 보유자 등록 관리 (4번 탭 SCR-07, 7-1번 탭 9.3절 "SCR-07 등록/해지", 4.3절). 관리 열쇠를 연결했을 때만 보인다.
-// 시안이 없어 4번 탭 표의 위에서 아래 순서로 놓음: 보유자 목록 → 등록 → 해지(목록의 줄마다).
+// 시안이 없어 4번 탭 표의 위에서 아래 순서로 놓음: 보유자 목록 → 등록 → 해지(대상 고르기, 사유 고르기, 단추) (CLAUDE.md 6절).
 // 등록: CH-01과 CH-07을 한 거래로, 해지: CH-07과 CH-02를 한 거래로. 관리 열쇠 지갑이 서명해 직접 보낸다(중계 서버를 거치지 않음, 13.1절 S-05).
 // 이름은 체인에 해시만 올리고, 이름 자체는 거래가 확정된 뒤 서버에 넣는다(7-1번 탭 9.3절 ④, 8.3절 아래 POST /api/issuers).
 import { useCallback, useEffect, useState } from "react";
@@ -8,7 +8,8 @@ import { isAddress, type Address } from "@solana/kit";
 import { REVOKE_REASON_LABEL, nameHash, toHex, type IssuerAccount } from "@ppr/core";
 import { api, ServerUnreachable, tokenFor } from "@/lib/api";
 import { getConfig, listIssuers, nameMatches } from "@/lib/chain";
-import { say } from "@/lib/messages";
+import { shorten } from "@/lib/format";
+import { REGISTRY_ERRORS, say } from "@/lib/messages";
 import { buildRegisterIssuerTx, buildRevokeIssuerTx } from "@/lib/tx";
 import { Addr } from "@/components/Addr";
 import { ErrorText, ServerDown } from "@/components/ServerDown";
@@ -31,7 +32,10 @@ export function AdminHolders() {
   const [nameError, setNameError] = useState<string | null>(null);
   const [pendingName, setPendingName] = useState<{ pubkey: Address; name: string } | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [reasons, setReasons] = useState<Record<string, string>>({});
+  /** 해지 영역: 고른 대상과 사유, 서명 전 검사의 오류 */
+  const [revokeTarget, setRevokeTarget] = useState<string>("");
+  const [revokeReason, setRevokeReason] = useState<string>("");
+  const [revokeError, setRevokeError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<Address | null>(null);
   const reg = useTx();
   const rev = useTx();
@@ -92,19 +96,24 @@ export function AdminHolders() {
     }
   };
 
-  const revoke = async (signer: Address) => {
+  const revoke = async () => {
     if (!wallet) return;
-    const reason = Number(reasons[signer] ?? "");
+    setRevokeError(null);
+    if (!revokeTarget) { setRevokeError(say("해지하지 않았습니다.", "해지할 보유자를 고르지 않았습니다.", "대상을 고르세요.")); return; }
+    const signer = revokeTarget as Address;
+    const reason = Number(revokeReason);
+    if (![1, 2, 3].includes(reason)) { setRevokeError(REGISTRY_ERRORS[6002]); return; }
     setRevoking(signer);
-    if (![1, 2, 3].includes(reason)) { setFormError(null); setRevoking(null); setReasons((r) => ({ ...r, [`err:${signer}`]: "사유를 고르세요." })); return; }
-    setReasons((r) => { const n = { ...r }; delete n[`err:${signer}`]; return n; });
     const config = await getConfig();
     const s = await rev.run({
       wallet, via: "direct", kind: "revoke",
       build: async () => (await buildRevokeIssuerTx({ config, admin: wallet.address, signer, reason })),
     });
-    if (s.step === "confirmed") { setTick((t) => t + 1); refreshRoles(); }
+    if (s.step === "confirmed") { setTick((t) => t + 1); setRevokeTarget(""); setRevokeReason(""); refreshRoles(); }
   };
+
+  /** 해지할 수 있는 보유자 (아직 해지되지 않은 것) */
+  const active = (rows ?? []).filter((r) => r.issuer.revokedAt === 0);
 
   if (!wallet) {
     return (<><h1>보유자 등록 관리</h1><p className="alert alert-warn" role="alert">이 화면은 관리 열쇠를 연결했을 때만 보입니다. 지금은 지갑이 연결돼 있지 않습니다. 위쪽의 "지갑 연결"에서 관리 열쇠 지갑을 연결하세요.</p></>);
@@ -122,7 +131,7 @@ export function AdminHolders() {
         <h2>보유자 목록</h2>
         {rows === null ? <p className="muted">체인에서 읽는 중…</p> : rows.length === 0 ? <p className="muted">등록된 보유자가 없습니다.</p> : (
           <table className="list">
-            <thead><tr><th>이름</th><th>공개키</th><th>등록 시각</th><th>상태</th><th>해지</th></tr></thead>
+            <thead><tr><th>이름</th><th>공개키</th><th>등록 시각</th><th>상태</th></tr></thead>
             <tbody>
               {rows.map((r) => {
                 const revoked = r.issuer.revokedAt !== 0;
@@ -136,26 +145,11 @@ export function AdminHolders() {
                         ? <><StatusBadge text="해지됨" shape="outline" value="revoked" /><br /><span className="small">해지 시각 <Time sec={r.issuer.revokedAt} /> · 사유 {REVOKE_REASON_LABEL[r.issuer.revokeReason] ?? r.issuer.revokeReason}</span></>
                         : <StatusBadge text="등록됨" shape="filled" value="registered" />}
                     </td>
-                    <td>
-                      {!revoked && (
-                        <div className="row">
-                          <select value={reasons[r.signer] ?? ""} data-testid="revoke-reason-select" onChange={(e) => setReasons((x) => ({ ...x, [r.signer]: e.target.value }))}>
-                            <option value="">사유 고르기</option>
-                            {[1, 2, 3].map((k) => <option key={k} value={String(k)}>{REVOKE_REASON_LABEL[k]}</option>)}
-                          </select>
-                          <button type="button" className="btn btn-small btn-danger" data-testid="holder-revoke" disabled={rev.busy} onClick={() => void revoke(r.signer)}><Ico icon={Ban} />해지하고 서명하기</button>
-                          {reasons[`err:${r.signer}`] && <span className="alert-inline" role="alert">{reasons[`err:${r.signer}`]}</span>}
-                        </div>
-                      )}
-                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-        )}
-        {revoking && rev.state.step !== "idle" && (
-          <div><p className="small">해지 대상 <Addr value={revoking} /> · 이 보유자가 이미 올린 기록은 그대로 남습니다.</p><TxProgress state={rev.state} /></div>
         )}
       </section>
 
@@ -181,6 +175,34 @@ export function AdminHolders() {
         {done && <p className="alert alert-ok" role="status" data-testid="holder-registered">{done}</p>}
         <ErrorText text={nameError} testId="holder-name-error" />
         {pendingName && <button type="button" className="btn btn-ghost" data-testid="holder-name-retry" onClick={() => void saveName(pendingName)}>이름 다시 넣기</button>}
+      </section>
+
+      <section className="panel" aria-label="해지">
+        <h2>해지</h2>
+        <p className="muted small">운영자가 서명하면 서명자 목록에서 빼기와 해지 시각·사유 적기가 한 거래로 실행됩니다. 그 보유자가 이미 올린 기록은 그대로 남습니다.</p>
+        {active.length === 0 ? <p className="muted">해지할 수 있는 보유자가 없습니다.</p> : (
+          <div className="row">
+            <label className="field">
+              대상
+              <select value={revokeTarget} data-testid="revoke-target-select" onChange={(e) => { setRevokeTarget(e.target.value); setRevokeError(null); }}>
+                <option value="">보유자 고르기</option>
+                {active.map((r) => <option key={r.signer} value={r.signer}>{r.name ?? "이름 없음"} · {shorten(r.signer)}</option>)}
+              </select>
+            </label>
+            <label className="field">
+              사유
+              <select value={revokeReason} data-testid="revoke-reason-select" onChange={(e) => { setRevokeReason(e.target.value); setRevokeError(null); }}>
+                <option value="">사유 고르기</option>
+                {[1, 2, 3].map((k) => <option key={k} value={String(k)}>{REVOKE_REASON_LABEL[k]}</option>)}
+              </select>
+            </label>
+            <button type="button" className="btn btn-danger" data-testid="holder-revoke" disabled={rev.busy} onClick={() => void revoke()}><Ico icon={Ban} />해지하고 서명하기</button>
+          </div>
+        )}
+        <ErrorText text={revokeError} testId="holder-revoke-error" />
+        {revoking && rev.state.step !== "idle" && (
+          <div><p className="small">해지 대상 <Addr value={revoking} /> · 이 보유자가 이미 올린 기록은 그대로 남습니다.</p><TxProgress state={rev.state} /></div>
+        )}
       </section>
     </>
   );

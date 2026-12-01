@@ -10,6 +10,11 @@ export type Verdict = { valid: true } | { valid: false; rule: Rule };
  * 판은 계산 시각 now에 이미 시작한 것만 있는 것으로 본다 (summary.ts versionWindows).
  */
 export function checkRecord(asset: JudgeAsset, r: RecordRow, now: number): Verdict {
+  // 0. 자산이 등록된 뒤에 올라왔는가. 1번 탭 RULE-03 "자산이 등록돼 있고", 1절 "등록하기 전의 실적은 이 기록에 담기지 않습니다".
+  //    자산 주소는 미리 계산할 수 있고 증명 규격은 자산 칸을 검사하지 않아, 등록 전에 올라간 기록이 체인에 있을 수 있다.
+  //    RULE-03의 첫 조건이라 RULE-03 검사의 맨 앞, 서명자 검사(3번)보다 앞에 둔다 (3번 탭 JDG-01: RULE-03 → RULE-04).
+  //    같은 초는 등록 전으로 보지 않는다 (블록 시각이 초 단위라 같은 초 안의 앞뒤는 가리지 못함)
+  if (r.createdAt < asset.registeredAt) return { valid: false, rule: "RULE-03" };
   // 1. version이 자산의 약속 판 수보다 작은가 (7-1번 탭 13.1절 S-07)
   const w = versionWindows(asset, now).find((x) => x.version === r.version);
   if (!w) return { valid: false, rule: "RULE-03" };

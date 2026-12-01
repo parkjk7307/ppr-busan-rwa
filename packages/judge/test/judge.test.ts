@@ -270,7 +270,7 @@ describe("D-11 닫힌 기록 찾기 (7-1번 탭 6.5절)", () => {
     version: p.version ?? 0, period: p.period, correction: p.correction ?? 0, events: p.events,
   });
 
-  it("closedProbes는 유효한 기록이 없는 끝난 주기만 고름 (보유자, 정정 순번 0)", () => {
+  it("closedProbes는 유효한 기록이 없는 끝난 주기마다 보유자의 정정 순번 0을 고름", () => {
     const input = baseInput({ records: [rec({ period: 0 }), rec({ period: 2, signer: HOLDER_B }), rec({ period: 10, createdAt: T + 625 })] });
     expect(closedProbes(input)).toEqual(
       [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => ({ item: 1, version: 0, period: k, correction: 0, signer: HOLDER_A })),
@@ -345,5 +345,134 @@ describe("JDG-04 중복 표시 (판정기 쪽 정리)", () => {
       ],
     }));
     expect(out.duplicates).toEqual([{ asset: "Dup1", registeredAt: T - 50 }, { asset: "Dup2", registeredAt: T + 50 }]);
+  });
+});
+
+describe("RULE-03 등록 전에 올라간 기록 (1번 탭 5.1절 \"자산이 등록돼 있고\", 1절 \"등록하기 전의 실적은 이 기록에 담기지 않습니다\")", () => {
+  it("올라간 시각이 등록 시각보다 앞선 보유자의 기록 → 규칙 밖 RULE-03, 기록 수에서 빠짐", () => {
+    const early = rec({ period: 0, createdAt: T - 1 });
+    const out = judgeAsset(baseInput({ records: [early, rec({ period: 1 })] }));
+    expect(out.outOfRuleRecords).toEqual([
+      { record: early.address, item: 1, version: 0, index: 0, signer: HOLDER_A, createdAt: T - 1, rule: "RULE-03" },
+    ]);
+    expect(out.items[0]).toMatchObject({ due: 10, records: 1 });
+    expect(out.periods[0]).toMatchObject({ record: null, createdAt: null });
+  });
+
+  it("등록과 같은 초에 올라간 기록은 등록 전이 아님 (createdAt < registeredAt만 규칙 밖)", () => {
+    const same = rec({ period: 0, createdAt: T });
+    const out = judgeAsset(baseInput({ records: [same] }));
+    expect(out.outOfRule).toBe(0);
+    expect(out.periods[0].record).toBe(same.address);
+  });
+
+  it("보유자가 아닌 사람이 등록 전에 올린 기록은 RULE-03 (3번 탭 JDG-01: RULE-03을 RULE-04보다 먼저 검사)", () => {
+    const out = judgeAsset(baseInput({ records: [rec({ period: 2, signer: HOLDER_B, createdAt: T - 100 })] }));
+    expect(out.outOfRuleRecords.map((r) => r.rule)).toEqual(["RULE-03"]);
+  });
+
+  it("등록 전의 기록은 그 주기를 채우지 않으므로 closedProbes가 그 주기의 정정 순번 0 주소를 고름", () => {
+    const input = baseInput({ records: [rec({ period: 0, createdAt: T - 1 }), ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => rec({ period: k }))] });
+    expect(closedProbes(input)).toEqual([{ item: 1, version: 0, period: 0, correction: 0, signer: HOLDER_A }]);
+  });
+});
+
+describe("D-11 닫힌 기록 찾기: 원래 기록만 닫고 정정을 남긴 주기", () => {
+  it("closedProbes는 남은 보유자 기록의 가장 작은 정정 순번보다 작은 순번(0..min-1)도 고름. 주기 순, 같은 주기는 순번 순", () => {
+    const records = [
+      rec({ period: 3, correction: 1 }), rec({ period: 3, correction: 2 }), // 0이 닫힘 → 0
+      rec({ period: 4, correction: 3 }), rec({ period: 4, correction: 2 }), // 0, 1이 닫힘 → 0, 1
+      rec({ period: 5, correction: 0 }), rec({ period: 5, correction: 1 }), // 원래 기록이 있음 → 고르지 않음
+      rec({ period: 6, correction: 1, signer: HOLDER_B }), // 을의 기록은 주기를 채우지 않음 → 보유자의 0만
+    ];
+    const probe = (period: number, correction = 0) => ({ item: 1, version: 0, period, correction, signer: HOLDER_A });
+    expect(closedProbes(baseInput({ records }))).toEqual([
+      probe(0), probe(1), probe(2), probe(3), probe(4, 0), probe(4, 1), probe(6), probe(7), probe(8), probe(9),
+    ]);
+  });
+
+  it("끝나지 않은 주기의 정정 기록은 고르지 않음 (그 주기는 periods에 줄이 없음)", () => {
+    const records = [...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => rec({ period: k })), rec({ period: 10, correction: 1, createdAt: T + 10 * P + 1 })];
+    expect(closedProbes(baseInput({ records }))).toEqual([]);
+  });
+
+  it("계산한 정정 순번 0 주소에 닫기가 있으면, 남은 정정 기록의 줄에 closed. 기록 수에는 그대로 들어감", () => {
+    const fix = rec({ period: 3, correction: 1, docHash: DOC2, reason: 2, createdAt: T + 6 * P });
+    const out = judgeAsset(baseInput({
+      records: [fix],
+      history: [
+        { address: fix.address, signer: HOLDER_A, item: 1, version: 0, period: 3, correction: 1, events: [{ kind: "create", at: fix.createdAt, signature: "f" }] },
+        { address: "Probe3c0", signer: HOLDER_A, item: 1, version: 0, period: 3, correction: 0, events: [
+          { kind: "create", at: T + 4 * P + 1, signature: "o" }, { kind: "close", at: T + 6 * P + 30, signature: "x" },
+        ] },
+      ],
+    }));
+    expect(out.items[0].records).toBe(1);
+    expect(out.periods[3]).toMatchObject({ record: fix.address, corrected: true, flags: ["closed"] });
+  });
+});
+
+describe("경계 (6번 탭 2.4절, 7-1번 탭 11절)", () => {
+  it("계산 시각이 주기의 끝과 정확히 같으면 그 주기는 끝난 주기 (주기의 끝 T+(k+1)P, 7-1번 탭 3.3절 endedPeriods(1000,60,1060)=1)", () => {
+    const now = T + 10 * P; // 9번 주기의 끝
+    const atEnd = rec({ period: 9, createdAt: now }); // 계산 시각과 같은 시각에 올라온 기록은 "뒤"가 아니므로 셈 (5번 탭 3.4절)
+    const next = rec({ period: 10, createdAt: now }); // 10번 주기는 T+11P에 끝남
+    const out = judgeAsset(baseInput({ records: [rec({ period: 0 }), atEnd, next], now }));
+    expect(out.items[0]).toEqual({ item: 1, periodSec: P, due: 10, records: 2, lastRecordAt: now });
+    expect(out.periods.length).toBe(10);
+    expect(out.periods[9]).toMatchObject({ index: 9, endsAt: now, record: atEnd.address });
+    // 1초 전이면 9번 주기는 아직 끝나지 않음
+    const before = judgeAsset(baseInput({ records: [rec({ period: 0 }), { ...atEnd, createdAt: now - 1 }], now: now - 1 }));
+    expect(before.items[0]).toMatchObject({ due: 9, records: 1 });
+    expect(before.periods.map((p) => p.index)).not.toContain(9);
+  });
+
+  describe("계산 시각이 약속 변경 시각과 같은 경우", () => {
+    const versions = (change: number) => [
+      { startsAt: T, endsAt: change, items: [{ code: ITEM.OPERATION, periodSec: 60 }] },
+      { startsAt: change, endsAt: 0, items: [{ code: ITEM.OPERATION, periodSec: 120 }] },
+    ];
+    const asset = (change: number) => ({ address: ASSET, holder: HOLDER_A, assetType: 1, idHash: new Uint8Array(32), registeredAt: T, versions: versions(change) });
+
+    it("변경 시각에 새 판이 시작한 것으로 봄(D-25: 계산 시각보다 뒤의 것만 없는 것으로 봄). 새 판의 끝난 주기는 0, 앞 판은 걸친 주기를 빼고 셈", () => {
+      const CHANGE = T + 190;
+      const straddle = rec({ period: 3, createdAt: CHANGE - 1 });
+      const nv = rec({ version: 1, period: 0, createdAt: CHANGE });
+      const out = judgeAsset(baseInput({ asset: asset(CHANGE), records: [rec({ period: 0 }), rec({ period: 1 }), rec({ period: 2 }), straddle, nv], now: CHANGE }));
+      expect(out.items).toEqual([{ item: 1, periodSec: 120, due: 3, records: 3, lastRecordAt: T + 3 * P + 5 }]);
+      expect(out.periods.map((p) => [p.version, p.index])).toEqual([[0, 0], [0, 1], [0, 2]]);
+      expect(out.outOfRuleRecords.map((r) => [r.record, r.rule])).toEqual([[straddle.address, "RULE-03"]]);
+    });
+
+    it("변경 시각이 앞 판의 주기 끝과 같으면, 그 시각에 끝난 주기는 걸친 주기가 아니라 셈", () => {
+      const CHANGE = T + 180; // 0판 2번 주기의 끝
+      const out = judgeAsset(baseInput({ asset: asset(CHANGE), records: [rec({ period: 2, createdAt: CHANGE })], now: CHANGE }));
+      expect(out.items[0]).toMatchObject({ periodSec: 120, due: 3, records: 1 });
+      expect(out.periods.map((p) => [p.version, p.index, p.endsAt])).toEqual([[0, 0, T + 60], [0, 1, T + 120], [0, 2, T + 180]]);
+    });
+  });
+
+  it("정정이 세 건 이상: 정정 순번이 가장 큰 기록이 값, 한 주기는 1, 순서와 상관없이 같은 결과", () => {
+    const chain = [0, 1, 2, 3].map((c) => rec({ period: 4, correction: c, docHash: c % 2 ? DOC2 : DOC1, reason: c ? 2 : 0, createdAt: T + 5 * P + 10 * (c + 1) }));
+    const a = judgeAsset(baseInput({ records: chain }));
+    const b = judgeAsset(baseInput({ records: [chain[2], chain[0], chain[3], chain[1]] }));
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+    expect(a.items[0]).toMatchObject({ due: 10, records: 1, lastRecordAt: chain[3].createdAt });
+    expect(a.outOfRule).toBe(0);
+    expect(a.periods[4]).toEqual({
+      item: 1, version: 0, index: 4, endsAt: T + 5 * P,
+      record: chain[3].address, createdAt: chain[3].createdAt, signer: HOLDER_A, hasDoc: true, corrected: true, flags: [],
+    });
+  });
+
+  it("정정이 세 건 이상이고 가운데 하나를 다른 서명자가 올리면, 그 한 건만 규칙 밖이고 값은 보유자의 가장 큰 순번", () => {
+    const recs = [
+      rec({ period: 4, correction: 0 }), rec({ period: 4, correction: 1, docHash: DOC2 }),
+      rec({ period: 4, correction: 2, signer: HOLDER_B }), rec({ period: 4, correction: 3, docHash: EMPTY_HASH, reason: 1 }),
+    ];
+    const out = judgeAsset(baseInput({ records: recs }));
+    expect(out.outOfRuleRecords.map((r) => [r.record, r.rule])).toEqual([[recs[2].address, "RULE-04"]]);
+    expect(out.periods[4]).toMatchObject({ record: recs[3].address, hasDoc: false, corrected: true });
+    expect(out.items[0].records).toBe(1);
   });
 });

@@ -5,14 +5,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Download, type Locator, type Page } from "@playwright/test";
 import { createKeyPairFromBytes, getAddressFromPublicKey, signBytes } from "@solana/kit";
+import { FORBIDDEN_WORDS } from "../lib/messages";
 
 export const ROOT = join(import.meta.dirname, "..", "..", "..");
 export const KEYS = process.env.E2E_KEYS_DIR ?? join(ROOT, "keys");
 /** 중계 서버에 직접 (화면을 거치지 않는 확인용) */
 export const RELAY = (process.env.E2E_RELAY_URL ?? "http://127.0.0.1:8790").replace(/\/$/, "");
 
-/** 4번 탭 3.3절의 쓰지 않는 말 (점검 보고서 B-13) */
-const FORBIDDEN = ["총점", "별점", "우량", "안전", "적합", "인증", "보증", "점수", "등급", "신뢰도"];
+/** 4번 탭 3.3절의 쓰지 않는 말 (점검 보고서 B-13). 화면 코드와 같은 목록 한곳(apps/web/lib/messages.ts)에서 가져옴 */
+const FORBIDDEN: readonly string[] = FORBIDDEN_WORDS;
 
 export async function keyAddress(name: string): Promise<string> {
   const kp = await createKeyPairFromBytes(Uint8Array.from(JSON.parse(readFileSync(join(KEYS, `${name}.json`), "utf8"))));

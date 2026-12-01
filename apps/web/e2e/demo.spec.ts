@@ -28,10 +28,10 @@
 // 보통 모드(`pnpm e2e`)에서 H.*는 예전의 click, fill, selectOption, setInputFiles 그대로이고 멈추지 않는다.
 //
 // 하이라이트(발표 자료 초안 B.3-1, 정의서에 이미 있는 기능을 보이기만 함. 다섯 장면의 순서와 E2E-01~05의 확인은 그대로):
-//  장면 2 뒤 H-1 닫고 다시 올리면 드러남(D-11, 시험 도구 close-reupload.ts) · H-2 빠진 주기(REQ-F-16) · H-3 바로잡기(REQ-F-12)와 중복 등록(REQ-F-17),
-//  장면 5 뒤 H-4 전달함(REQ-F-21·22·28), 장면 3 뒤 H-5 묶음 대조와 확인서(REQ-F-30·31). 두 모드 모두에서 돈다.
-//  H-1이 원본 없음으로 다시 올린 기록은 H-5에서 "원본 없음"으로, H-3의 정정은 장면 1(1-3)의 가동 기록에 하므로 장면 3·4가 쓰는 입금 기록(1-5)은 건드리지 않는다.
-// 결정적 순간(spotlight): 장면 2의 거부, H-1의 닫힌 기록, H-4의 일치, 장면 3의 불일치, H-5의 묶음 대조 결과, 장면 4의 "같음"에서
+//  번호는 B.3-1 표의 1~6. 장면 2 뒤 1 닫고 다시 올리면 드러남(D-11, 시험 도구 close-reupload.ts) · 2 빠진 주기(REQ-F-16) ·
+//  3 바로잡기(REQ-F-12)와 4 중복 등록(REQ-F-17)(한 꼭지 "하이라이트 3·4"), 장면 5 뒤 5 전달함(REQ-F-21·22·28), 장면 3 뒤 6 묶음 대조와 확인서(REQ-F-30·31).
+//  두 모드 모두에서 돈다. 하이라이트 1이 원본 없음으로 다시 올린 기록은 하이라이트 6에서 "원본 없음"으로, 하이라이트 3의 정정은 장면 1(1-3)의 가동 기록에 하므로 장면 3·4가 쓰는 입금 기록(1-5)은 건드리지 않는다.
+// 결정적 순간(spotlight): 장면 2의 거부, 하이라이트 1의 닫힌 기록, 5의 일치, 장면 3의 불일치, 6의 묶음 대조 결과, 장면 4의 "같음"에서
 //  보여 줄 영역(boundingBox)과 큰 자막(narration.ts의 BIG)을 장면 기록에 적고, make-video.mjs가 그 영역을 확대하며 자막과 모의 띠를 덧그린다.
 //  장면 4에서 중계 서버를 끄고 켠 때도 장면 기록에 적어(server) 영상의 중계 서버 로그 칸을 붉게 한다. 제품 화면에는 아무것도 넣지 않는다.
 import { spawn, type ChildProcess } from "node:child_process";
@@ -44,6 +44,7 @@ import { DEMO_ASSETS, E2E_FIXTURE_AMOUNTS } from "../../../scripts/lib/demo-data
 import { common, connect, downloadBytes, keyAddress, relayCall, relayToken } from "./helpers";
 import * as H from "./human";
 import { BIG, SAY, badWords, holdMs, type Line } from "./narration";
+import { MATCH_DISCLAIMER } from "../lib/messages";
 import { scene } from "./terminal-log";
 
 /** 영상에서 보여 줄 부분을 화면 가운데로 내림. "보일 만큼만" 내리면 화면 아래에 고정된 모의 띠 뒤에 바로 아래 내용이 가려짐 (DECISIONS.md D-80).
@@ -65,8 +66,8 @@ const FAILED_VIDEO = join(OUT, "video-failed");
 const FIX = join(import.meta.dirname, "fixtures");
 const DEPOSIT = join(FIX, "deposit.csv");
 const DEPOSIT_EDITED = join(FIX, "deposit-edited.csv");
-const OPERATION_FIXED = join(FIX, "operation-fixed.csv"); // H-3 정정의 새 원본 (모의 가동 기록)
-const HANDOFF_DIR = join(OUT, "handoff"); // H-4·H-5에서 화면의 파일 칸에 넣을 증빙 묶음 사본 (장면 1에서 내려받은 것)
+const OPERATION_FIXED = join(FIX, "operation-fixed.csv"); // 하이라이트 3 정정의 새 원본 (모의 가동 기록)
+const HANDOFF_DIR = join(OUT, "handoff"); // 하이라이트 5·6에서 화면의 파일 칸에 넣을 증빙 묶음 사본 (장면 1에서 내려받은 것)
 const VIEWPORT = { width: 1280, height: 720 };
 const RUN = `${Date.now() % 1_000_000}`;
 const ITEM_OPERATION = 1; // 가동
@@ -116,7 +117,7 @@ const ZOOM_MS = 4200;
 const TEXT_BOX = new Function("el", `var r = document.createRange(); r.selectNodeContents(el); var b = r.getBoundingClientRect();
   if (!b.width || !b.height) b = el.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height };`) as (el: Element) => { x: number; y: number; width: number; height: number };
 let zoomUntil = 0;
-async function spotlight(page: Page, targets: Locator[], big: Line) {
+async function spotlight(page: Page, targets: Locator[], big: Line, keep?: { el: Locator; text: string }) {
   const vp = page.viewportSize() ?? VIEWPORT;
   // 글자가 차지하는 영역(Range)으로 잼: 블록 요소는 화면 폭 전체라 boundingBox로는 확대할 수 없음
   const tight = (t: Locator) => t.evaluate(TEXT_BOX).catch(() => null);
@@ -127,7 +128,13 @@ async function spotlight(page: Page, targets: Locator[], big: Line) {
   const x1 = Math.min(vp.width, Math.max(...boxes.map((b) => b.x + b.width)) + 12);
   const y1 = Math.min(vp.height, Math.max(...boxes.map((b) => b.y + b.height)) + 12);
   if (x1 <= x0 || y1 <= y0) return;
-  scene.focus(windowLabel.get(page) ?? "", { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) }, big.text, big.from, ZOOM_MS);
+  // keep: 확대 영역에 함께 보여야 하는 화면 글자("일치" 옆의 안내 문장, CLAUDE.md 6절). 화면 배치상 영역 밖이면 영상에 그 글자를 덧그리게 note로 넘김
+  let note: string | undefined;
+  if (keep) {
+    const kb = await keep.el.evaluate(TEXT_BOX).catch(() => null);
+    if (!kb || kb.y < y0 || kb.y + kb.height > y1) note = keep.text;
+  }
+  scene.focus(windowLabel.get(page) ?? "", { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) }, big.text, big.from, ZOOM_MS, note);
   zoomUntil = Date.now() + ZOOM_MS;
 }
 /** 주소를 엶 (사람 속도 모드는 화면이 바뀌기 전에 짧게 쉬고, 연 뒤 마우스 표시를 바로 보임) */
@@ -421,7 +428,7 @@ test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", 
     await H.hover(page.getByTestId("bundle-step"));
     await caption(page, "1-4 원본 deposit.csv를 넣음 → 브라우저가 소금을 만들고 지문(해시)을 계산", ["증빙 묶음(원본+소금)을 내려받아야 서명으로 넘어감 (정의서대로: 서명 전에 내려받음)"], 3200, SAY.s1File);
     const dl = await downloadBytes(page, () => H.click(page.getByTestId("bundle-download")));
-    st.bundle15 = { bytes: dl.bytes, name: dl.name }; // H-4(전달함)·H-5(묶음 대조)에서 보유자가 건네는 증빙 묶음
+    st.bundle15 = { bytes: dl.bytes, name: dl.name }; // 하이라이트 5(전달함)·6(묶음 대조)에서 보유자가 건네는 증빙 묶음
     const bundle = parseBundle(new Uint8Array(dl.bytes));
     expect(bundle.manifest.entries).toHaveLength(1);
     const e = bundle.manifest.entries[0];
@@ -523,7 +530,7 @@ test("E2E-02 장면 2. 한 주기에 한 건 (TC-REC-02, TC-REC-03, TC-JDG-02)",
     const A = st.asset!;
     // 2-1 SCR-05에서 같은 자산과 입금 항목을 다시 고름: 1-5의 주기가 목록에 없음
     await open(page, "/holder/upload", "holder-1");
-    await caption(page, "장면 2. 한 주기에 한 건 — 한 번 올린 기록을 다른 값으로 바꿔 올릴 수 없고, 남의 자산에 끼워 넣을 수 없다", [], 3500, SAY.s2Title);
+    await caption(page, "장면 2. 한 주기에 한 건 — 같은 주기를 다른 값으로 다시 올리면 거부되고, 닫고 다시 올리면 그 흔적이 체인에 남아 드러난다", ["남의 자산에 올린 기록은 기록 수에 들지 않고 \"규칙 밖\"으로 드러난다 (발표 자료 초안 B.3 장면 2의 주장, D-11)"], 3500, SAY.s2Title);
     await H.select(page.getByTestId("upload-asset-select"), A);
     await H.select(page.getByTestId("upload-item-select"), String(ITEM_PAYMENT));
     await expect(page.getByTestId("upload-period-select").or(page.getByText("올릴 수 있는 주기가 없습니다"))).toBeVisible();
@@ -562,7 +569,7 @@ test("E2E-02 장면 2. 한 주기에 한 건 (TC-REC-02, TC-REC-03, TC-JDG-02)",
     await expect(page.getByTestId("record-dochash")).toHaveAttribute("data-value", before);
     expect(st.scene2.hash1).toBe(before);
     await check(page);
-    await H.hover(page.getByTestId("record-dochash"));
+    await H.hover(page.getByTestId("record-dochash"), "right"); // 아래의 거래 번호를 가리지 않게 오른쪽에
     await spotlight(page, [page.getByTestId("record-status"), page.getByTestId("record-dochash")], BIG.s2Reject);
     await caption(page, "2-2 다시 올리기는 거부됨. 기록 상세의 원본 해시가 처음 값 그대로", [], 3000, SAY.s2Hash);
 
@@ -604,14 +611,14 @@ test("E2E-02 장면 2. 한 주기에 한 건 (TC-REC-02, TC-REC-03, TC-JDG-02)",
   }
 });
 
-// ───────────── 하이라이트 H-1 닫고 다시 올리면 드러남 (장면 2 뒤) ─────────────
+// ───────────── 하이라이트 1 닫고 다시 올리면 드러남 (장면 2 뒤) ─────────────
 // 발표 자료 초안 B.3-1의 1. 보유자가 자기 기록을 닫고 같은 자리에 다른 값으로 다시 올리면 체인은 받아들이지만(D-11) 흔적이 남아 "닫힌 기록"으로 보임.
 // 닫기는 제품 기능이 아니라 시험 도구(close-reupload.ts)로 흉내 낸다. 4번 탭대로 "닫힌 기록" 표시는 자산 상세의 기록 이력(과 주기 띠 칸의 설명)에 있다.
 
-test("H-1 하이라이트 닫고 다시 올리면 드러남 (D-11, 7-1번 탭 6.5절)", async ({ browser }) => {
+test("하이라이트 1 닫고 다시 올리면 드러남 (D-11, 7-1번 탭 6.5절)", async ({ browser }) => {
   test.skip(!st.op13, "앞 단계가 끝나지 않음");
-  scene.begin("2-1-하이라이트-닫고-다시-올리면");
-  const [ctx, page] = await newWindow(browser, "2-1-하이라이트-닫고-다시-올리면");
+  scene.begin("2-1-하이라이트1-닫고-다시-올리면");
+  const [ctx, page] = await newWindow(browser, "2-1-하이라이트1-닫고-다시-올리면");
   let passed = false;
   try {
     const A = st.asset!;
@@ -619,7 +626,7 @@ test("H-1 하이라이트 닫고 다시 올리면 드러남 (D-11, 7-1번 탭 6.
     await expect(page.getByTestId("summary-card").first()).toBeVisible();
     await check(page);
     await caption(page, "하이라이트 1. 닫고 다시 올리면 드러남 — 보유자가 자기 기록을 닫고 같은 자리에 다른 값으로 다시 올리면?", [], 3500, SAY.h1Title);
-    await caption(page, "H-1 터미널: 시연 도구로 holder-1이 가동 주기 1의 기록을 닫고, 같은 자리에 \"원본 없음\"으로 바꿔 다시 올림", ["제품(화면, 중계 서버)에는 기록을 닫는 기능이 없음. 보유자가 속이려는 일을 흉내 내는 시험 도구"], 0, SAY.h1Run);
+    await caption(page, "하이라이트 1 · 터미널: 시연 도구로 holder-1이 가동 주기 1의 기록을 닫고, 같은 자리에 \"원본 없음\"으로 바꿔 다시 올림", ["제품(화면, 중계 서버)에는 기록을 닫는 기능이 없음. 보유자가 속이려는 일을 흉내 내는 시험 도구"], 0, SAY.h1Run);
     const tool = [join(ROOT, "node_modules", ".bin", "tsx"), join(import.meta.dirname, "close-reupload.ts")];
     const r = await runLogged(tool[0], tool.slice(1), { RPC_URL: RPC }, 180_000);
     expect(r.code, r.out).toBe(0);
@@ -627,7 +634,7 @@ test("H-1 하이라이트 닫고 다시 올리면 드러남 (D-11, 7-1번 탭 6.
     expect(m, r.out).toBeTruthy();
     st.closed = { period: Number(m![1]), record: m![2] };
     const rowSel = `[data-testid="history-row"][data-item="${ITEM_OPERATION}"][data-period="${st.closed.period}"]`;
-    await reopenUntil(page, `/asset/${A}`, async (p) => (await p.locator(`${rowSel} [data-status="closed"]`).count()) === 1, "H-1 닫힌 기록 표시", 90_000);
+    await reopenUntil(page, `/asset/${A}`, async (p) => (await p.locator(`${rowSel} [data-status="closed"]`).count()) === 1, "하이라이트 1 · 닫힌 기록 표시", 90_000);
     const row = page.locator(rowSel);
     await expect(row.locator('[data-status="closed"]')).toHaveText(/닫힌 기록/);
     await expect(row.locator('[data-status="valid"]')).toBeVisible(); // 다시 올린 기록 자체는 유효로 셈 (체인이 받아들임, D-11)
@@ -636,27 +643,27 @@ test("H-1 하이라이트 닫고 다시 올리면 드러남 (D-11, 7-1번 탭 6.
     await center(row);
     await H.hover(row.locator('[data-status="closed"]'));
     await spotlight(page, [row.locator("td").first(), row.locator('[data-status="closed"]')], BIG.h1Closed);
-    await caption(page, `H-1 기록 이력의 가동 주기 ${st.closed.period}: 기록은 있지만 "닫힌 기록"이 붙음 (그 주소에 만들기·닫기·만들기 거래가 남음)`, [], 3500, SAY.h1Shown);
+    await caption(page, `하이라이트 1 · 기록 이력의 가동 주기 ${st.closed.period}: 기록은 있지만 "닫힌 기록"이 붙음 (그 주소에 만들기·닫기·만들기 거래가 남음)`, [], 3500, SAY.h1Shown);
     // 기록 상세: 같은 주소의 다시 올린 기록 (원본 해시 0 = 원본 없음)
     await go(page, `/record/${st.closed.record}`);
     await expect(page.getByTestId("record-dochash")).toHaveAttribute("data-value", "0".repeat(64));
     await check(page);
     await H.hover(page.getByTestId("record-dochash"));
-    await caption(page, "H-1 기록 상세: 같은 기록 주소에 방금 다시 올린 기록 (원본 해시 0 = 원본 없음)", [], 3000, SAY.h1Record);
-    console.log(`[H-1] 닫고 다시 올림: 가동 주기 ${st.closed.period} 기록 ${st.closed.record}`);
+    await caption(page, "하이라이트 1 · 기록 상세: 같은 기록 주소에 방금 다시 올린 기록 (원본 해시 0 = 원본 없음)", [], 3000, SAY.h1Record);
+    console.log(`[하이라이트 1] 닫고 다시 올림: 가동 주기 ${st.closed.period} 기록 ${st.closed.record}`);
     passed = true;
   } finally {
-    await closeWindow(ctx, page, "2-1-하이라이트-닫고-다시-올리면", passed);
+    await closeWindow(ctx, page, "2-1-하이라이트1-닫고-다시-올리면", passed);
     saveScene(passed);
   }
 });
 
-// ───────────── 하이라이트 H-2 빠진 주기 (REQ-F-16, 4번 탭 SCR-02) ─────────────
+// ───────────── 하이라이트 2 빠진 주기 (REQ-F-16, 4번 탭 SCR-02) ─────────────
 
-test("H-2 하이라이트 빠진 주기: 주기 띠의 기록 없음 칸", async ({ browser }) => {
+test("하이라이트 2 빠진 주기: 주기 띠의 기록 없음 칸", async ({ browser }) => {
   test.skip(!st.asset, "앞 단계가 끝나지 않음");
-  scene.begin("2-2-하이라이트-빠진-주기");
-  const [ctx, page] = await newWindow(browser, "2-2-하이라이트-빠진-주기");
+  scene.begin("2-2-하이라이트2-빠진-주기");
+  const [ctx, page] = await newWindow(browser, "2-2-하이라이트2-빠진-주기");
   let passed = false;
   try {
     const A = st.asset!;
@@ -667,10 +674,10 @@ test("H-2 하이라이트 빠진 주기: 주기 띠의 기록 없음 칸", async
     await caption(page, "하이라이트 2. 빠진 주기 — 약속한 주기에 기록이 없으면 빈 칸으로 남음", [], 3000, SAY.h2Title);
     if ((await empties(page).count()) === 0) {
       // 심은 자료에 빈 주기가 아직 없으면 지금 주기를 올리지 않고 끝나기를 기다림 (시험 안에서 한 주기를 건너뜀)
-      await caption(page, "H-2 아직 빈 칸이 없어 지금 주기가 끝나기를 기다림 (이 주기는 올리지 않음)", [], 0);
+      await caption(page, "하이라이트 2 · 아직 빈 칸이 없어 지금 주기가 끝나기를 기다림 (이 주기는 올리지 않음)", [], 0);
       const stopIdle = H.idle(page);
       try {
-        await reopenUntil(page, `/asset/${A}`, async (p) => (await empties(p).count()) > 0, "H-2 기록 없음 칸", 150_000);
+        await reopenUntil(page, `/asset/${A}`, async (p) => (await empties(p).count()) > 0, "하이라이트 2 · 기록 없음 칸", 150_000);
       } finally { await stopIdle(); }
     }
     const n = await itemNumbers(page, ITEM_OPERATION);
@@ -683,20 +690,20 @@ test("H-2 하이라이트 빠진 주기: 주기 띠의 기록 없음 칸", async
     await expect(page.getByTestId("period-empty-msg")).toContainText(`주기 ${period}: 이 주기에는 기록이 없습니다`);
     await check(page);
     await H.hover(page.getByTestId("period-empty-msg"));
-    await caption(page, `H-2 가동 주기 ${period}의 테두리만 있는 칸을 누름 → "이 주기에는 기록이 없습니다" (끝난 주기 ${n.ended}칸 가운데 기록 없음 ${n.cells - n.filled}칸)`, [], 3500, SAY.h2Click);
+    await caption(page, `하이라이트 2 · 가동 주기 ${period}의 테두리만 있는 칸을 누름 → "이 주기에는 기록이 없습니다" (끝난 주기 ${n.ended}칸 가운데 기록 없음 ${n.cells - n.filled}칸)`, [], 3500, SAY.h2Click);
     passed = true;
   } finally {
-    await closeWindow(ctx, page, "2-2-하이라이트-빠진-주기", passed);
+    await closeWindow(ctx, page, "2-2-하이라이트2-빠진-주기", passed);
     saveScene(passed);
   }
 });
 
-// ───────────── 하이라이트 H-3 바로잡기와 중복 등록 (REQ-F-12, REQ-F-17. recommended.spec의 W9-3, W9-2와 같은 흐름) ─────────────
+// ───────────── 하이라이트 3·4 바로잡기와 중복 등록 (REQ-F-12, REQ-F-17. recommended.spec의 W9-3, W9-2와 같은 흐름) ─────────────
 
-test("H-3 하이라이트 바로잡기와 중복 등록 (TC-REC-06, TC-JDG-11 화면)", async ({ browser }) => {
+test("하이라이트 3·4 바로잡기와 중복 등록 (TC-REC-06, TC-JDG-11 화면)", async ({ browser }) => {
   test.skip(!st.op13, "앞 단계가 끝나지 않음");
-  scene.begin("2-3-하이라이트-바로잡기와-중복");
-  const [ctx, page] = await newWindow(browser, "2-3-하이라이트-바로잡기와-중복");
+  scene.begin("2-3-하이라이트3-4-바로잡기와-중복");
+  const [ctx, page] = await newWindow(browser, "2-3-하이라이트3-4-바로잡기와-중복");
   let passed = false;
   try {
     const A = st.asset!;
@@ -722,14 +729,14 @@ test("H-3 하이라이트 바로잡기와 중복 등록 (TC-REC-06, TC-JDG-11 �
     await check(page);
     await center(page.locator(`[data-testid="my-record-row"][data-record="${st.op13!.record}"]`));
     await H.hover(page.locator(`[data-testid="my-record-row"][data-record="${st.op13!.record}"]`));
-    await caption(page, `H-3 정정 기록이 생기고(정정 순번 1) 원래 기록(가동 주기 ${st.op13!.period})은 "정정됨"으로 남음`, [], 3000);
+    await caption(page, `하이라이트 3 · 정정 기록이 생기고(정정 순번 1) 원래 기록(가동 주기 ${st.op13!.period})은 "정정됨"으로 남음`, [], 3000);
     await go(page, `/record/${fix}`);
     await expect(page.getByTestId("record-status")).toHaveAttribute("data-status", "corrected");
     await expect(page.getByTestId("correction-prev")).toContainText("정정 사유");
     await check(page);
     await center(page.getByTestId("correction-prev"));
     await H.hover(page.getByTestId("correction-prev"));
-    await caption(page, "H-3 정정 기록의 상세: 정정 전 기록과 사유가 함께 보임", [], 3500, SAY.h3Kept);
+    await caption(page, "하이라이트 3 · 정정 기록의 상세: 정정 전 기록과 사유가 함께 보임", [], 3500, SAY.h3Kept);
 
     // 중복 등록: holder-1과 holder-2가 같은 일련번호로 자산을 등록하면 양쪽 상세에 상대가 보임
     const serial = `SCR-MOCK-DUP-${RUN}`;
@@ -756,12 +763,12 @@ test("H-3 하이라이트 바로잡기와 중복 등록 (TC-REC-06, TC-JDG-11 �
       await check(page);
       await center(band);
       await H.hover(band);
-      await caption(page, `H-4 ${self === d1 ? "holder-1" : "holder-2"}의 자산 상세: 같은 식별값의 자산이 1건 더 있음 (상대 자산과 등록 시각)`, [], self === d1 ? 3000 : 2500, self === d1 ? SAY.h3DupShown : undefined);
+      await caption(page, `하이라이트 4 · ${self === d1 ? "holder-1" : "holder-2"}의 자산 상세: 같은 식별값의 자산이 1건 더 있음 (상대 자산과 등록 시각)`, [], self === d1 ? 3000 : 2500, self === d1 ? SAY.h3DupShown : undefined);
     }
-    console.log(`[H-3] 정정 기록 ${fix} (원래 ${st.op13!.record}) · 중복 등록 ${d1} ${d2}`);
+    console.log(`[하이라이트 3·4] 정정 기록 ${fix} (원래 ${st.op13!.record}) · 중복 등록 ${d1} ${d2}`);
     passed = true;
   } finally {
-    await closeWindow(ctx, page, "2-3-하이라이트-바로잡기와-중복", passed);
+    await closeWindow(ctx, page, "2-3-하이라이트3-4-바로잡기와-중복", passed);
     saveScene(passed);
   }
 });
@@ -861,16 +868,16 @@ test("E2E-05 장면 5. 찾아서 접촉한다 (TC-CON-01)", async ({ browser }) 
   }
 });
 
-// ───────────── 하이라이트 H-4 전달함 (장면 5 뒤. REQ-F-21·22·28, recommended.spec W7-3과 같은 흐름) ─────────────
+// ───────────── 하이라이트 5 전달함 (장면 5 뒤. REQ-F-21·22·28, recommended.spec W7-3과 같은 흐름) ─────────────
 // 증권사가 "원본을 전달함으로 받기"로 새로 요청 → 보유자가 승인하고 장면 1의 증빙 묶음을 전달함에 올림(브라우저가 잠금)
 // → audit:server로 서버 저장소에 원본·묶음이 없음(잠긴 파일만) → 증권사가 받아 풀면 바로 대조되어 "일치".
 // 열쇠는 증권사 창의 브라우저에만 있으므로 요청과 받기를 같은 창에서 한다.
 
-test("H-4 하이라이트 전달함: 잠가 건네고 받아 풀어 대조 (TC-ENC-05)", async ({ browser }) => {
+test("하이라이트 5 전달함: 잠가 건네고 받아 풀어 대조 (TC-ENC-05)", async ({ browser }) => {
   test.skip(!st.bundle15 || !st.rec15, "앞 단계가 끝나지 않음");
-  scene.begin("3-1-하이라이트-전달함");
-  const [vctx, viewer] = await newWindow(browser, "3-1-하이라이트-전달함-증권사-창", "증권사 창");
-  const [hctx, holder] = await newWindow(browser, "3-1-하이라이트-전달함-보유자-창", "보유자 창");
+  scene.begin("3-1-하이라이트5-전달함");
+  const [vctx, viewer] = await newWindow(browser, "3-1-하이라이트5-전달함-증권사-창", "증권사 창");
+  const [hctx, holder] = await newWindow(browser, "3-1-하이라이트5-전달함-보유자-창", "보유자 창");
   let passed = false;
   try {
     const A = st.asset!;
@@ -891,7 +898,7 @@ test("H-4 하이라이트 전달함: 잠가 건네고 받아 풀어 대조 (TC-E
     await expect(viewer.getByTestId("contact-request-sent")).toContainText("요청을 보냈습니다");
     await check(viewer);
     await H.hover(viewer.getByTestId("contact-request-sent"));
-    await caption(viewer, "H-5 증권사: 전달함으로 받기를 골라 요청 (암호화 열쇠는 이 브라우저에만, 사본은 내려받음)", [], 3000, SAY.h4Request);
+    await caption(viewer, "하이라이트 5 · 증권사: 전달함으로 받기를 골라 요청 (암호화 열쇠는 이 브라우저에만, 사본은 내려받음)", [], 3000, SAY.h4Request);
     const v1 = await relayToken("viewer-1");
     const mine = (await relayCall("GET", "/api/contact-requests?role=viewer", v1)).json.requests as { id: number; asset: string; status: string }[];
     const req = mine.filter((x) => x.asset === A && x.status === "pending").pop();
@@ -912,9 +919,9 @@ test("H-4 하이라이트 전달함: 잠가 건네고 받아 풀어 대조 (TC-E
     await expect(holder.locator(`[data-testid="request-row"][data-request-id="${req!.id}"]`).getByTestId("request-handoff-state")).toHaveAttribute("data-state", "uploaded", { timeout: 60_000 });
     await check(holder);
     await H.hover(holder.locator(`[data-testid="request-row"][data-request-id="${req!.id}"]`).getByTestId("request-handoff-state"));
-    await caption(holder, "H-5 보유자: 승인하고 장면 1의 증빙 묶음을 전달함에 올림 (이 브라우저에서 잠근 뒤 보냄)", [], 3000, SAY.h4Upload);
+    await caption(holder, "하이라이트 5 · 보유자: 승인하고 장면 1의 증빙 묶음을 전달함에 올림 (이 브라우저에서 잠근 뒤 보냄)", [], 3000, SAY.h4Upload);
     // 서버 저장소 검사: 잠긴 파일만 있고 원본·묶음은 없음
-    await caption(viewer, "H-5 터미널: audit:server로 이 시험의 서버 저장소(전달함 포함)에서 원본·묶음을 찾음", [], 0, SAY.h4Audit);
+    await caption(viewer, "하이라이트 5 · 터미널: audit:server로 이 시험의 서버 저장소(전달함 포함)에서 원본·묶음을 찾음", [], 0, SAY.h4Audit);
     const au = await pnpm(["audit:server", "--dir", RELAY_DATA]);
     expect(au.code, au.out).toBe(0);
     expect(lastLine(au.out, /^요약/)).toMatch(/발견 0건/);
@@ -932,16 +939,18 @@ test("H-4 하이라이트 전달함: 잠가 건네고 받아 풀어 대조 (TC-E
     await expect(viewer.getByTestId("match-disclaimer").first()).toContainText("이 파일이 기록 당시의 그 파일이라는 뜻이고, 파일의 내용이 사실이라는 뜻은 아닙니다");
     await expect(vrow.getByTestId("request-handoff-state")).toHaveAttribute("data-state", "received");
     await check(viewer);
+    // 결과 표가 합계 위로 와서(4번 탭 SCR-09) "일치"의 뜻 문장은 표 위, 장면 1의 입금 기록 줄과 합계는 표 아래에 있음.
+    // 확대는 "일치" 줄과 합계로 잡고, 안내 문장이 확대 영역 밖이면 영상에 화면의 글자 그대로 덧그림(keep)
     const hitTotal = viewer.locator('[data-testid="bundle-total"][data-result="일치"]');
-    await center(viewer.getByTestId("match-disclaimer").first());
-    await H.hover(hitTotal);
-    await spotlight(viewer, [viewer.getByTestId("match-disclaimer").first(), hitTotal], BIG.h4Match);
-    await caption(viewer, "H-5 증권사: 받아 풀면 바로 묶음 대조 → 장면 1의 입금 기록과 \"일치\" (서버의 전달함은 비움)", [], 3500, SAY.h4Match);
-    console.log(`[H-4] 전달함 요청 ${req!.id} · audit:server ${lastLine(au.out, /^요약/)}`);
+    await center(hit);
+    await H.hover(hit, "right");
+    await spotlight(viewer, [hit, hitTotal], BIG.h4Match, { el: viewer.getByTestId("match-disclaimer").first(), text: `"일치"는 ${MATCH_DISCLAIMER}.` });
+    await caption(viewer, "하이라이트 5 · 증권사: 받아 풀면 바로 묶음 대조 → 장면 1의 입금 기록과 \"일치\" (서버의 전달함은 비움)", [], 3500, SAY.h4Match);
+    console.log(`[하이라이트 5] 전달함 요청 ${req!.id} · audit:server ${lastLine(au.out, /^요약/)}`);
     passed = true;
   } finally {
-    await closeWindow(vctx, viewer, "3-1-하이라이트-전달함-증권사-창", passed);
-    await closeWindow(hctx, holder, "3-1-하이라이트-전달함-보유자-창", passed);
+    await closeWindow(vctx, viewer, "3-1-하이라이트5-전달함-증권사-창", passed);
+    await closeWindow(hctx, holder, "3-1-하이라이트5-전달함-보유자-창", passed);
     saveScene(passed);
   }
 });
@@ -972,7 +981,7 @@ test("E2E-03 장면 3. 고칠 수 없다 (TC-VFY-01, TC-VFY-02)", async ({ brows
     await H.file(page.getByTestId("verify-file"), DEPOSIT_EDITED);
     await expect(page.getByTestId("verify-result")).toHaveAttribute("data-result", "불일치");
     await check(page);
-    await H.hover(page.getByTestId("verify-result"));
+    await H.hover(page.getByTestId("verify-result"), "right"); // 아래의 안내 문장("그 파일")을 가리지 않게 오른쪽에
     await spotlight(page, [page.getByTestId("verify-result")], BIG.s3Mismatch);
     await caption(page, "3-2 입금액 숫자 한 자리를 고친 deposit-edited.csv → \"불일치\"", ["8,760,000 → 8,790,000"], 3000, SAY.s3Edited);
     // 3-3 deposit.csv 그대로, 소금만 다른 값
@@ -1003,12 +1012,12 @@ test("E2E-03 장면 3. 고칠 수 없다 (TC-VFY-01, TC-VFY-02)", async ({ brows
   }
 });
 
-// ───────────── 하이라이트 H-5 묶음 대조와 확인서 (장면 3 뒤. REQ-F-30·31, recommended.spec W15-1·2와 같은 흐름) ─────────────
+// ───────────── 하이라이트 6 묶음 대조와 확인서 (장면 3 뒤. REQ-F-30·31, recommended.spec W15-1·2와 같은 흐름) ─────────────
 
-test("H-5 하이라이트 묶음 대조와 확인서 (TC-VFY-04, TC-VFY-05)", async ({ browser }) => {
+test("하이라이트 6 묶음 대조와 확인서 (TC-VFY-04, TC-VFY-05)", async ({ browser }) => {
   test.skip(!st.bundle15 || !st.rec15 || !st.closed, "앞 단계가 끝나지 않음");
-  scene.begin("4-1-하이라이트-묶음-대조와-확인서");
-  const [ctx, page] = await newWindow(browser, "4-1-하이라이트-묶음-대조와-확인서");
+  scene.begin("4-1-하이라이트6-묶음-대조와-확인서");
+  const [ctx, page] = await newWindow(browser, "4-1-하이라이트6-묶음-대조와-확인서");
   let passed = false;
   try {
     const A = st.asset!;
@@ -1036,10 +1045,13 @@ test("H-5 하이라이트 묶음 대조와 확인서 (TC-VFY-04, TC-VFY-05)", as
     await expect(page.getByTestId("match-disclaimer").first()).toContainText("이 파일이 기록 당시의 그 파일이라는 뜻이고, 파일의 내용이 사실이라는 뜻은 아닙니다");
     expect(apiCalls, "묶음 대조 동안 서버로 간 요청 없음 (체인 접속점만)").toEqual([]);
     await check(page);
-    await center(total("일치"));
-    await H.hover(total("일치"));
-    await spotlight(page, [total("일치"), total("원본 못 받음"), total("원본 없음"), page.getByTestId("match-disclaimer").first()], BIG.h5Bundle);
-    await caption(page, "H-6 결과: 일치 1, 원본 못 받음, 원본 없음(H-1에서 원본 없음으로 다시 올린 기록 포함)이 기록마다 나뉘어 보임", [], 3500);
+    // 확대 영역: 큰 자막의 주장("원본을 받지 못한 주기가 어디인지")대로 결과 표의 기록마다 줄(원본 못 받음, 원본 없음)과 "일치"의 뜻 문장
+    const noDocRow = page.locator(`[data-testid="bundle-result-row"][data-record="${st.closed!.record}"]`);
+    const notReceivedRow = page.locator('[data-testid="bundle-result-row"][data-result="원본 못 받음"]').first();
+    await center(noDocRow);
+    await H.hover(noDocRow, "right"); // 결과 칸의 글자("원본 없음")를 가리지 않게 줄의 오른쪽 끝 바깥에
+    await spotlight(page, [page.getByTestId("match-disclaimer").first(), notReceivedRow, noDocRow], BIG.h5Bundle); // "일치"의 뜻 문장도 함께 (CLAUDE.md 6절)
+    await caption(page, "하이라이트 6 · 결과: 일치 1, 원본 못 받음, 원본 없음(하이라이트 1에서 원본 없음으로 다시 올린 기록 포함)이 기록마다 나뉘어 보임", [], 3500);
     // 대조 확인서: 인쇄 창 대신 인쇄 화면으로 (확인서 안에 모의 표시)
     await page.evaluate(() => { (window as unknown as { print: () => void }).print = () => { (window as unknown as { __printed: number }).__printed = 1; }; });
     await H.click(page.getByTestId("certificate-button"));
@@ -1052,12 +1064,12 @@ test("H-5 하이라이트 묶음 대조와 확인서 (TC-VFY-04, TC-VFY-05)", as
     await expect(page.getByTestId("certificate-mock")).toContainText("개발망에서 모의 자료로 동작 중");
     await expect(page.getByTestId("certificate-footer")).toHaveText("이 문서는 대조한 사람의 컴퓨터에서 만든 출력물이며, 같은 파일로 누구나 다시 대조할 수 있습니다.");
     expect(badWords(await cert.innerText()), "확인서에 쓰지 않는 말").toEqual([]);
-    await caption(page, "H-6 대조 확인서(인쇄 화면): 자산 주소, 기록마다 파일·해시·결과, 대조한 시각, 모의 표시", [], 4000, SAY.h5Cert);
+    await caption(page, "하이라이트 6 · 대조 확인서(인쇄 화면): 자산 주소, 기록마다 파일·해시·결과, 대조한 시각, 모의 표시", [], 4000, SAY.h5Cert);
     await page.emulateMedia({ media: "screen" });
     await check(page);
     passed = true;
   } finally {
-    await closeWindow(ctx, page, "4-1-하이라이트-묶음-대조와-확인서", passed);
+    await closeWindow(ctx, page, "4-1-하이라이트6-묶음-대조와-확인서", passed);
     saveScene(passed);
   }
 });
@@ -1076,7 +1088,7 @@ test("E2E-04 장면 4. 저희를 믿지 않아도 된다 (TC-JDG-10, TC-VFY-03, 
     await expect(page.getByTestId("summary-card").first()).toBeVisible();
     const cardsBefore = await page.getByTestId("summary-card").allInnerTexts();
     await check(page);
-    await caption(page, "장면 4. 저희를 믿지 않아도 된다 — 운영자도 보유자도 기록을 고치거나 숫자를 꾸밀 수 없다", [], 3500, SAY.s4Title);
+    await caption(page, "장면 4. 저희를 믿지 않아도 된다 — 운영자는 기록을 고치거나 숫자를 꾸밀 수 없다", ["보유자가 기록을 닫고 다시 올리면 그 흔적이 체인에 남는다. 이것이 체인을 쓰는 이유다 (발표 자료 초안 B.3 장면 4의 주장, D-11)"], 3500, SAY.s4Title);
     await stopRelay();
     await caption(page, "4-1 중계 서버를 껐음 (이 화면은 연 채로). 터미널 칸에 끈 신호, 중계 서버 로그에 서버의 마지막 줄", [], 2500, SAY.s4Off);
     // 4-2 "다시 계산": 브라우저가 체인을 직접 읽어 같은 계산 시각으로 다시 계산 → "같음", 화면의 숫자는 그대로

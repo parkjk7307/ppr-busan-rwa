@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { generateKeyPairSigner, type KeyPairSigner } from "@solana/kit";
 import { getAddressEncoder } from "@solana/kit";
 import { buildBundle, docHash, parseBundle, recordNonce, toHex } from "@ppr/core";
-import { assetInput, bearer, login, makeApp, setClockOffset, type TestApp } from "./util";
+import { REGISTRY, assetInput, bearer, login, makeApp, setClockOffset, type TestApp } from "./util";
+import { buildServer } from "../src/server";
 
 process.env.PPR_TEST = "1";
 afterEach(() => { delete process.env.PPR_TEST_NOW_OFFSET_SEC; });
@@ -60,6 +61,12 @@ function allStored(dir: string): Buffer[] {
   };
   walk(dir);
   return out;
+}
+
+/** 서버의 저장소 어디에도 감싼 열쇠·암호문의 바이트(그대로, base64 글자)가 없음 */
+function expectGone(dir: string, blob: Buffer, wrapped: Buffer) {
+  const needles = [wrapped, Buffer.from(wrapped.toString("base64")), blob.subarray(4, 68), Buffer.from(blob.toString("base64").slice(8, 96))];
+  for (const b of allStored(dir)) for (const n of needles) expect(b.includes(n)).toBe(false);
 }
 
 interface World extends TestApp { holder: KeyPairSigner; viewer: KeyPairSigner; asset: string; ht: string; vt: string; keys: ReturnType<typeof viewerKeys> }
@@ -125,6 +132,13 @@ describe("TC-ENC-05 전달함에는 잠긴 파일만 있고, 받는 사람은 �
     const r2 = await put(w, id, w.ht, big, Buffer.alloc(256, 1));
     expect(r2.statusCode).toBe(413);
     expect(r2.json().code).toBe("TOO_LARGE");
+    expect(r2.json().message).toContain("20MB");
+    // 본문 한도(HANDOFF_BODY_LIMIT)를 넘어 본문을 읽기 전에 거부될 때도 전달함 주소에서는 20MB 문구
+    const r3 = await w.app.inject({ method: "PUT", url: `/api/handoffs/${id}`, headers: { ...bearer(w.ht), "content-type": "application/json" },
+      payload: `{"blob":"${"A".repeat(30 * 1024 * 1024)}","wrappedKey":"AQ=="}` });
+    expect(r3.statusCode).toBe(413);
+    expect(r3.json()).toMatchObject({ code: "TOO_LARGE" });
+    expect(r3.json().message).toContain("전달함에는 20MB까지");
     const exact = Buffer.concat([Buffer.from("PPR1"), Buffer.alloc(20 * 1024 * 1024 - 4)]);
     expect((await put(w, id, w.ht, exact, Buffer.alloc(256, 1))).statusCode).toBe(200);
   });
@@ -156,6 +170,44 @@ describe("TC-ENC-06 받으면 지워지고, 받지 않아도 7일 뒤 지워짐 
     expect(again.json().code).toBe("EMPTY");
     expect((await received(w, id, w.vt)).json().code).toBe("EMPTY");
     expect(((await handoffOf(w, id, w.vt, "viewer")) as { state: string }).state).toBe("received");
+    // 7-1번 탭 14.2절: 받은 뒤에는 데이터베이스 파일(빈 페이지 포함)과 요청 기록 어디에도 감싼 열쇠와 암호문의 바이트가 남지 않음
+    expectGone(w.dir, blob, wrapped);
+  });
+
+  it("요청 기록에는 주소·상태 코드·지갑·걸린 시간만 있고 memo, contact, intro의 글자는 없음 (7-1번 탭 14.2절)", async () => {
+    const w = await world();
+    const memo = "요청기록-메모-표시", contact = "요청기록-연락-표시", intro = "요청기록-소개-표시";
+    const r = await w.app.inject({ method: "POST", url: "/api/contact-requests", headers: bearer(w.vt),
+      payload: { asset: w.asset, memo, encPubkey: w.keys.spki, encPubkeySig: Buffer.alloc(64, 2).toString("base64") } });
+    const id = r.json().id as number;
+    expect((await w.app.inject({ method: "POST", url: `/api/contact-requests/${id}/decision`, headers: bearer(w.ht), payload: { approve: true, contact } })).statusCode).toBe(200);
+    expect((await w.app.inject({ method: "PUT", url: `/api/assets/${w.asset}/intro`, headers: bearer(w.ht), payload: { intro, isPublic: true } })).statusCode).toBe(200);
+    expect((await w.app.inject({ method: "GET", url: "/api/contact-requests?role=viewer", headers: bearer(w.vt) })).statusCode).toBe(200);
+    const log = readFileSync(join(w.dir, "requests.log"), "utf8");
+    const lines = log.trim().split("\n");
+    expect(lines.length).toBeGreaterThanOrEqual(4);
+    // 한 줄 = 시각 방법 주소 상태 지갑 걸린시간
+    for (const line of lines) expect(line).toMatch(/^\S+ (GET|POST|PUT) \/api\/[^\s?]* \d{3} \S+ \d+ms$/);
+    for (const s of [memo, contact, intro, "memo", "contact\"", "intro\"", w.keys.spki]) expect(log).not.toContain(s);
+  });
+
+  it("서버가 켜질 때 지우는 일을 한 번 돎: 7일 지난 전달함이 서버를 다시 켜는 것만으로 지워짐 (7-1번 탭 14.2절)", async () => {
+    const w = await world();
+    const id = await approvedRequest(w);
+    const { blob, wrapped } = lock(bundleWithMark(w.asset, w.holder.address), w.keys.publicKey);
+    expect((await put(w, id, w.ht, blob, wrapped)).statusCode).toBe(200);
+    await w.app.close();
+    setClockOffset(604800);
+    // 시험용 지우기 주소(POST /api/test/cleanup)를 부르지 않고, 지우기 시계를 켠 채로 같은 저장소에서 다시 켬
+    const again = await buildServer({ dataDir: w.dir, feePayer: w.feePayer, registry: REGISTRY, reader: w.reader, sender: w.sender, logToStdout: false });
+    try {
+      expect(existsSync(join(w.dir, "handoffs", String(id)))).toBe(false);
+      const row = again.ctx.db.prepare("SELECT path, wrapped_key, state FROM handoffs WHERE request_id = ?").get(id);
+      expect(row).toEqual({ path: null, wrapped_key: null, state: "expired" });
+    } finally {
+      await again.close();
+    }
+    expectGone(w.dir, blob, wrapped);
   });
 
   it("올리기만 하고 7일이 지나면 지우는 일이 지우고 전달 상태가 expired", async () => {

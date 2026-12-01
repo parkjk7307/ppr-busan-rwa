@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   normalizeId, idHash, nameHash, docHash, newSalt, recordNonce,
-  encodeRecordData, decodeRecordData, periodEnd, endedPeriods,
+  encodeRecordData, decodeRecordData, periodEnd, periodStart, endedPeriods,
   RECORD_DATA_SIZE, REC_PREFIX, ASSET_PREFIX, EMPTY_HASH, toHex,
 } from "../src/index";
 
@@ -20,6 +20,17 @@ describe("7-1번 탭 3.3절 맞춰 볼 값", () => {
   it("normalizeId", () => {
     expect(normalizeId("scr 2024-0417")).toBe("SCR20240417");
     expect(normalizeId("SCR-2024-0417")).toBe("SCR20240417");
+  });
+
+  it("normalizeId는 영문(a~z)만 대문자로 바꾸고 다른 글자는 그대로 둠 (5번 탭 3.2절 \"영문은 대문자로\")", () => {
+    expect(normalizeId("abcxyz")).toBe("ABCXYZ");
+    expect(normalizeId("straße")).toBe("STRAßE"); // toUpperCase()면 STRASSE
+    expect(normalizeId("ﬁ-1")).toBe("ﬁ1"); // 합자 ﬁ는 toUpperCase()면 FI
+    expect(normalizeId("é ü ı")).toBe("éüı"); // 영문 밖의 라틴 글자, 점 없는 i
+    expect(normalizeId("ａｂ")).toBe("ａｂ"); // 전각 영문은 영문(a~z)이 아님
+    expect(normalizeId(" 선박-scr 1 ")).toBe("선박SCR1");
+    // 3.3절의 시험 벡터는 그대로
+    expect(toHex(idHash(1, "scr 2024-0417"))).toBe("0a01a58d9f9522f5c72d395c695bab817fcebb2580a0c3673b3419f29e6da0de");
   });
 
   it("idHash", () => {
@@ -67,6 +78,9 @@ describe("7-1번 탭 3.3절 맞춰 볼 값", () => {
   it("주기 계산", () => {
     expect(periodEnd(1000, 60, 0)).toBe(1060);
     expect(periodEnd(1000, 60, 4)).toBe(1300);
+    expect(periodStart(1000, 60, 0)).toBe(1000);
+    expect(periodStart(1000, 60, 4)).toBe(1240);
+    expect(periodStart(1000, 60, 5)).toBe(periodEnd(1000, 60, 4));
     expect(endedPeriods(1000, 60, 999)).toBe(0);
     expect(endedPeriods(1000, 60, 1059)).toBe(0);
     expect(endedPeriods(1000, 60, 1060)).toBe(1);

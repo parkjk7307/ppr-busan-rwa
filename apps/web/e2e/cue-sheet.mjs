@@ -50,7 +50,7 @@ export function writeCueSheet(o) {
       } else if (e.kind === "focus") {
         const ok = draftText.includes(e.text);
         if (!ok) notFound++;
-        rows.push(`| ${at} | ${cell(s.title)} | **확대와 큰 자막**${e.window && s.data.windows.length > 1 ? ` [${cell(e.window)}]` : ""}: “${cell(e.text)}” (${cell(e.from)}, ${(e.ms / 1000).toFixed(1)}초)${ok ? "" : " 〔원문에서 찾지 못함〕"} | (자막을 읽거나 잠깐 멈춤) |`);
+        rows.push(`| ${at} | ${cell(s.title)} | **확대와 큰 자막**${e.window && s.data.windows.length > 1 ? ` [${cell(e.window)}]` : ""}: “${cell(e.text)}” (${cell(e.from)}, ${(e.ms / 1000).toFixed(1)}초)${ok ? "" : " 〔원문에서 찾지 못함〕"}${e.note ? ` · 확대 영역 밖의 안내 문장을 덧그림: “${cell(e.note)}”` : ""} | (자막을 읽거나 잠깐 멈춤) |`);
       } else if (e.kind === "server") {
         rows.push(`| ${at} | ${cell(s.title)} | ${e.state === "off" ? "**중계 서버 꺼짐**: 중계 서버 로그 칸이 붉게 바뀜" : "중계 서버 다시 켜짐"} | — |`);
       } else if (e.kind === "signal") {

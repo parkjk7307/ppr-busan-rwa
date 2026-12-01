@@ -22,6 +22,8 @@ import {
 import {
   EMPTY_HASH, FAR_EXPIRY, ITEM, RECORD_ACCOUNT, RECORD_DATA_SIZE, encodeRecordData, recordNonce, toHex,
 } from "@ppr/core";
+// 양식의 칸(7-1번 탭 5.2절)은 setup:chain과 같은 값 하나만 씀 (CLAUDE.md 7절 "값을 코드 여러 곳에 흩어 적지 않습니다")
+import { FIELD_NAMES, LAYOUT, assertChainWriteAllowed } from "./lib/chain";
 
 const ROOT = join(import.meta.dirname, "..");
 const RPC_URL = process.env.RPC_URL ?? "https://api.devnet.solana.com";
@@ -31,8 +33,6 @@ const DOC_PROGRAM_ADDRESS = "22zoJMtdu4tQc2PzL74ZUT7FrwgB1Udec8DdW4yw4BdG"; // 7
 // W0 전용 이름. 실제 서비스의 발급 권한(ppr-registry-v1)과 섞이지 않게 함 (DECISIONS.md D-07)
 const W0_CREDENTIAL = "ppr-w0-check-v1";
 const W0_SCHEMA = "ppr-w0-operation-v1";
-const LAYOUT = Uint8Array.from([4, 4, 0, 2, 0, 4, 4, 0]); // 7-1번 탭 5.2절
-const FIELD_NAMES = ["assetA", "assetB", "version", "period", "correction", "docHashA", "docHashB", "reason"];
 
 const rpc = createSolanaRpc(RPC_URL);
 const rpcSubscriptions = createSolanaRpcSubscriptions(WS_URL);
@@ -48,6 +48,7 @@ const rows: Row[] = [];
 const report = (r: Row) => { rows.push(r); console.log(`[${r.ok === null ? "사람" : r.ok ? "같음" : "다름"}] ${r.no}. ${r.got}`); };
 
 async function send(feePayer: KeyPairSigner, ixs: Instruction[]): Promise<string> {
+  assertChainWriteAllowed(RPC_URL);
   const { value: bh } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
   const msg = pipe(
     createTransactionMessage({ version: 0 }),
@@ -233,8 +234,9 @@ async function main() {
     const holderSigned = partial.signatures[holder2.address] != null;
     const payerEmpty = partial.signatures[feePayer.address] == null;
     if (!(holderSigned && payerEmpty)) throw new Error(`부분 서명이 기대와 다름: 보유자 ${holderSigned}, 납부자 비어 있음 ${payerEmpty}`);
-    const [payerSig] = await feePayer.signTransactions([partial]);
+    const [payerSig] = await feePayer.signTransactions([partial as Parameters<typeof feePayer.signTransactions>[0][number]]);
     const full = { ...partial, signatures: { ...partial.signatures, ...payerSig } } as Transaction;
+    assertChainWriteAllowed(RPC_URL);
     await sendAndConfirm(full as Parameters<typeof sendAndConfirm>[0], { commitment: "confirmed" });
     const a = await fetchAttestation(rpc, r8.attestation);
     report({ no: "8", what: "다른 보유자 열쇠로 같은 자산·항목·주기, 서명자 목록 명령, 부분 서명",

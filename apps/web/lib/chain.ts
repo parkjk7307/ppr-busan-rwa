@@ -6,7 +6,7 @@ import {
 } from "@solana/kit";
 import { deriveAttestationPda, fetchCredential } from "sas-lib";
 import {
-  ASSET_SIZE, ISSUER_SIZE, RECORD_ACCOUNT, RECORD_DATA_SIZE, configPda, decodeAsset, decodeIssuer, decodeRecordData, endedPeriods, fromHex,
+  ASSET_HOLDER_OFFSET, ASSET_ID_HASH_OFFSET, ASSET_SIZE, ASSET_TYPE_OFFSET, ISSUER_SIZE, RECORD_ACCOUNT, RECORD_DATA_SIZE, configPda, decodeAsset, decodeIssuer, decodeRecordData, endedPeriods, fromHex,
   issuerPda, nameHash, recordNonce, toHex,
   type AssetAccount, type ConfigAccount, type IssuerAccount,
 } from "@ppr/core";
@@ -81,10 +81,10 @@ export async function readAsset(asset: Address): Promise<AssetAccount | null> {
 /** 등록부의 자산 계정 전부 (조건: 크기 226, 종류, 보유자). 서버에 닿지 않을 때 SCR-01과 내 자산 목록에 씀 */
 export async function listAssets(filter: { assetType?: number; holder?: string; idHash?: Uint8Array }): Promise<{ address: Address; asset: AssetAccount }[]> {
   const f: object[] = [{ dataSize: BigInt(ASSET_SIZE) }];
-  // 자산 계정의 칸 자리 (5번 탭 1.2절, 앞에 구분값 8바이트): 보유자 8, 종류 40, 식별값 해시 41
-  if (filter.holder) f.push({ memcmp: { offset: 8n, bytes: filter.holder as Base58EncodedBytes, encoding: "base58" } });
-  if (filter.assetType !== undefined) f.push({ memcmp: { offset: 40n, bytes: bytesB58(Uint8Array.of(filter.assetType)), encoding: "base58" } });
-  if (filter.idHash) f.push({ memcmp: { offset: 41n, bytes: bytesB58(filter.idHash), encoding: "base58" } });
+  // 자산 계정의 칸 자리 (5번 탭 1.2절, 앞에 구분값 8바이트): 보유자, 종류, 식별값 해시. 값은 core의 상수 하나만 씀
+  if (filter.holder) f.push({ memcmp: { offset: BigInt(ASSET_HOLDER_OFFSET), bytes: filter.holder as Base58EncodedBytes, encoding: "base58" } });
+  if (filter.assetType !== undefined) f.push({ memcmp: { offset: BigInt(ASSET_TYPE_OFFSET), bytes: bytesB58(Uint8Array.of(filter.assetType)), encoding: "base58" } });
+  if (filter.idHash) f.push({ memcmp: { offset: BigInt(ASSET_ID_HASH_OFFSET), bytes: bytesB58(filter.idHash), encoding: "base58" } });
   const res = await rpc.getProgramAccounts(PROGRAM_ID, { commitment: "confirmed", encoding: "base64", filters: f as never }).send();
   const out: { address: Address; asset: AssetAccount }[] = [];
   for (const r of res) {

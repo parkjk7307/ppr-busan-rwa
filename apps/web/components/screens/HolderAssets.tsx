@@ -177,7 +177,7 @@ export function HolderAssets() {
                 const cur = m.asset.versions[m.asset.versions.length - 1];
                 return (
                   <tr key={m.address} data-testid="my-asset-row" data-asset={m.address}>
-                    <td><Link href={`/asset/${m.address}`}><code>{m.address.slice(0, 4)}…{m.address.slice(-4)}</code></Link> <Addr value={m.address} /></td>
+                    <td><Addr value={m.address} /> <Link href={`/asset/${m.address}`}>자산 상세</Link></td>
                     <td>{ASSET_TYPE_LABEL[m.asset.assetType] ?? m.asset.assetType}</td>
                     <td><Time sec={m.asset.registeredAt} /></td>
                     <td>{cur?.items.map((i) => `${ITEM_LABEL[i.code] ?? i.code} ${formatPeriodSec(i.periodSec)}`).join(", ")} <span className="muted small">({m.asset.versions.length}판)</span></td>

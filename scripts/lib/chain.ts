@@ -15,8 +15,8 @@ import {
   getCreateSchemaInstruction,
 } from "sas-lib";
 import {
-  SCHEMA_NAME, configPda, decodeConfig, encodeRecordData, initConfigIx, issuerPda, nameHash, recordNonce,
-  registerIssuerIx, revokeIssuerIx,
+  DEPLOYED_REGISTRY_PROGRAM_ID as CORE_DEPLOYED_REGISTRY_PROGRAM_ID, SCHEMA_NAME, configPda, decodeConfig, initConfigIx,
+  nameHash, recordAttestationArgs, recordNonce, registerHolderIxs as coreRegisterHolderIxs, revokeHolderIxs as coreRevokeHolderIxs,
 } from "@ppr/core";
 
 export const ROOT = join(import.meta.dirname, "..", "..");
@@ -32,7 +32,7 @@ export const SCHEMA_ITEMS = [1, 2, 3] as const;
  * 등록부 프로그램 주소의 마지막 기본값. 개발망에 올린 주소(DECISIONS.md "개발망에 올린 것")와 같다.
  * 환경 변수 REGISTRY_PROGRAM_ID → target/idl/registry.json → 이 값의 순서로 정한다.
  */
-export const DEPLOYED_REGISTRY_PROGRAM_ID = "6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku" as Address;
+export const DEPLOYED_REGISTRY_PROGRAM_ID = CORE_DEPLOYED_REGISTRY_PROGRAM_ID as Address;
 
 export type Rpc = ReturnType<typeof createSolanaRpc>;
 export type Send = (feePayer: TransactionSigner, ixs: Instruction[]) => Promise<string>;
@@ -48,11 +48,25 @@ export function wsUrlOf(rpcUrl: string): string {
   return u.toString();
 }
 
+/**
+ * 개발망 쓰기 잠금 (팀 운영 규칙, DECISIONS D-105). 내 컴퓨터의 시험용 체인이 아닌 곳에 거래를 보내려면
+ * PPR_DEVNET_WRITE=1을 직접 켜야 한다. 개발망은 담당자 한 명만 쓰고, 다른 팀원이나 AI가 모르고 기록을 올려
+ * 시연 자료와 충돌하는 일(올라간 기록은 지울 수 없음)을 막기 위함. 읽기는 막지 않는다.
+ */
+export function assertChainWriteAllowed(rpcUrl: string): void {
+  if (isLocalUrl(rpcUrl) || process.env.PPR_DEVNET_WRITE === "1") return;
+  throw new Error(
+    `개발망 쓰기를 멈췄습니다. 이 명령은 ${rpcUrl}에 거래를 보내려 했고, 개발망은 담당자만 씁니다(협업-규칙.md 7절). ` +
+    "내 컴퓨터의 시험용 체인에서 하려면 RPC_URL=http://127.0.0.1:8899를 붙이세요. 개발망 담당자라면 PPR_DEVNET_WRITE=1을 붙여 다시 실행하세요.",
+  );
+}
+
 export function connect(rpcUrl: string): Conn {
   const rpc = createSolanaRpc(rpcUrl);
   const rpcSubscriptions = createSolanaRpcSubscriptions(wsUrlOf(rpcUrl));
   const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
   const send: Send = async (feePayer, ixs) => {
+    assertChainWriteAllowed(rpcUrl);
     const { value: bh } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
     const msg = pipe(
       createTransactionMessage({ version: 0 }),
@@ -270,26 +284,23 @@ export async function readAddresses(conn: Conn, file: string): Promise<ChainAddr
 
 export interface AdminCtx { program: Address; admin: TransactionSigner; payer: TransactionSigner; credential: Address; config: Address }
 
-/** 보유자 등록: register_issuer(CH-01)와 서명자 목록 바꾸기(CH-07)를 차례로. 한 거래에 넣어 보냄 */
-export async function registerHolderIxs(rpc: Rpc, c: AdminCtx, signer: Address, name: string): Promise<Instruction[]> {
+/** 보유자 등록·해지에 넘길 값: 지금 서명자 목록을 읽어(5.4절 1번) core의 묶기 함수에 넘김 */
+async function holderCtx(rpc: Rpc, c: AdminCtx) {
   const cred = await fetchCredential(rpc, c.credential);
-  const issuer = await issuerPda(c.program, signer);
-  return [
-    registerIssuerIx({ programId: c.program, admin: c.admin, payer: c.payer, config: c.config, issuer, signer, nameHash: nameHash(name) }),
-    getChangeAuthorizedSignersInstruction({ payer: c.payer, authority: c.admin, credential: c.credential,
-      signers: [...cred.data.authorizedSigners.filter((s) => s !== signer), signer] }),
-  ];
+  return {
+    programId: c.program, admin: c.admin, payer: c.payer, config: c.config, credential: c.credential,
+    currentSigners: cred.data.authorizedSigners, sas: { getChangeAuthorizedSignersInstruction },
+  };
 }
 
-/** 보유자 해지: 서명자 목록 바꾸기(CH-07)와 revoke_issuer(CH-02)를 차례로. 한 거래에 넣어 보냄 */
+/** 보유자 등록: register_issuer(CH-01)와 서명자 목록 바꾸기(CH-07)를 차례로. 한 거래에 넣어 보냄. 묶기는 core(화면과 같은 함수) */
+export async function registerHolderIxs(rpc: Rpc, c: AdminCtx, signer: Address, name: string): Promise<Instruction[]> {
+  return coreRegisterHolderIxs(await holderCtx(rpc, c), signer, nameHash(name));
+}
+
+/** 보유자 해지: 서명자 목록 바꾸기(CH-07)와 revoke_issuer(CH-02)를 차례로. 한 거래에 넣어 보냄. 묶기는 core(화면과 같은 함수) */
 export async function revokeHolderIxs(rpc: Rpc, c: AdminCtx, signer: Address, reason: number): Promise<Instruction[]> {
-  const cred = await fetchCredential(rpc, c.credential);
-  const issuer = await issuerPda(c.program, signer);
-  return [
-    getChangeAuthorizedSignersInstruction({ payer: c.payer, authority: c.admin, credential: c.credential,
-      signers: cred.data.authorizedSigners.filter((s) => s !== signer) }),
-    revokeIssuerIx({ programId: c.program, admin: c.admin, config: c.config, issuer, reason }),
-  ];
+  return coreRevokeHolderIxs(await holderCtx(rpc, c), signer, reason);
 }
 
 // ───────────── 5.3절: 기록 올리기 (CH-06) ─────────────
@@ -301,18 +312,18 @@ export interface RecordArgs {
 }
 
 /**
- * 5.3절의 1~6번: nonce = recordNonce(...), schema = schemas[item − 1], attestation 주소 계산,
- * 자료 = encodeRecordData(...)(71바이트, D-06), 만료 0(W0 6번에서 받아들여짐).
+ * 5.3절의 1~6번: 인자(nonce = recordNonce(...), schema = schemas[item − 1], 자료 = encodeRecordData(...)(71바이트, D-06),
+ * 만료 RECORD_EXPIRY)는 core의 recordAttestationArgs(화면과 같은 함수)가 만들고, 여기서는 기록 주소를 계산해 명령을 만든다.
  * 스크립트는 중계 서버 대신 수수료용 열쇠(fee-payer)가 payer와 거래의 수수료를 낸다.
  */
 export async function recordIx(a: RecordArgs) {
-  const assetBytes = addrBytes(a.asset);
-  const nonce = recordNonce(assetBytes, a.item, a.version, a.period, a.correction, addrBytes(a.authority.address));
-  const schema = a.schemas[a.item - 1];
-  const [attestation] = await deriveAttestationPda({ credential: a.credential, schema, nonce: asAddress(nonce) });
-  const data = encodeRecordData({ asset: assetBytes, version: a.version, period: a.period, correction: a.correction, docHash: a.docHash, reason: a.reason });
-  const ix = getCreateAttestationInstruction({ payer: a.payer, authority: a.authority, credential: a.credential, schema,
-    attestation, nonce: asAddress(nonce), data, expiry: 0 });
+  const { nonce, nonceAddress, credential, schema, data, expiry } = recordAttestationArgs({
+    credential: a.credential, schemas: a.schemas, asset: a.asset, item: a.item, version: a.version, period: a.period,
+    correction: a.correction, signer: a.authority.address, docHash: a.docHash, reason: a.reason,
+  });
+  const [attestation] = await deriveAttestationPda({ credential, schema, nonce: nonceAddress });
+  const ix = getCreateAttestationInstruction({ payer: a.payer, authority: a.authority, credential, schema,
+    attestation, nonce: nonceAddress, data, expiry });
   return { nonce, attestation, schema, ix };
 }
 

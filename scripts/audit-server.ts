@@ -13,6 +13,7 @@
 // 서버를 켜거나 끄지 않고 파일을 읽기만 한다.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
+import { CIPHER_MAGIC } from "@ppr/core";
 import { ROOT } from "./lib/chain";
 import { PLAINTEXT_MARK, findAll, stringNeedles, type Needle } from "./lib/audit";
 
@@ -20,8 +21,8 @@ import { PLAINTEXT_MARK, findAll, stringNeedles, type Needle } from "./lib/audit
 const DEFAULT_DATA_DIR = join(ROOT, "apps", "relay", "data");
 /** 7-3번 탭 준비 5번의 시험용 원본 파일 이름 */
 const E2E_FILE_NAMES = ["deposit.csv", "deposit-edited.csv"];
-/** 5번 탭 3.5절 암호문 파일의 머리 */
-const BLOB_MAGIC = Buffer.from("PPR1");
+/** 5번 탭 3.5절 암호문 파일의 머리 (core의 CIPHER_MAGIC 하나만 씀) */
+const BLOB_MAGIC = Buffer.from(CIPHER_MAGIC);
 
 function parseArgs(argv: string[]) {
   let dir = DEFAULT_DATA_DIR;
@@ -72,7 +73,7 @@ function main() {
     let note = "";
     if (rel.split(/[\\/]/)[0] === "handoffs") {
       handoffFiles++;
-      if (!data.subarray(0, 4).equals(BLOB_MAGIC)) { hits++; note = " · [발견] PPR1로 시작하지 않음 (잠긴 파일이 아님)"; }
+      if (!data.subarray(0, BLOB_MAGIC.length).equals(BLOB_MAGIC)) { hits++; note = ` · [발견] ${CIPHER_MAGIC}로 시작하지 않음 (잠긴 파일이 아님)`; }
     }
     console.log(`  ${rel} (${data.length}바이트) ${found.length ? `[발견 ${found.length}건]` : "없음"}${note}`);
     for (const h of found) console.log(`    [발견] ${h.needle.kind} "${h.needle.value}"(${h.needle.form}) ${h.offset}번째 바이트`);

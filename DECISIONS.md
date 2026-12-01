@@ -15,6 +15,7 @@
 | D-07 | W0는 실제 서비스와 다른 발급 권한·양식 이름(`ppr-w0-check-v1`, `ppr-w0-operation-v1`)을 쓴다 | W0의 시험 기록이 실제 발급 권한(`ppr-registry-v1`) 아래에 남으면 audit:chain과 조회에 섞임 | scripts/w0-check.ts | 정함 |
 | D-08 | SHA-256은 `@noble/hashes`로 계산한다 | 화면(브라우저)과 서버·스크립트(Node)가 같은 함수 하나를 써야 하고(7번 탭 3.2절), 3.3절의 값처럼 바로 돌려받는(동기) 함수가 필요함. 브라우저 기본 기능(WebCrypto)은 비동기라 쓰지 않음 | packages/core/src/hash.ts | 정함 |
 | D-09 | W0의 3번 확인은 만료에 FAR_EXPIRY를 넣고, 0은 6번에서 따로 확인한다 | 3번이 실패했을 때 원인이 만료인지 아닌지 가리기 위해 | scripts/w0-check.ts | 정함 |
+| D-10 | W0를 먼저 시험용 체인(개발망의 증명 규격 프로그램을 복제)에서 돌렸다. 개발망 결과는 SOL을 받은 뒤 다시 돌려 확정한다 | 개발망의 명령줄 SOL 지급이 닫혀 있음("The RPC faucet is closed on this cluster"). 웹 지급처(faucet.solana.com)는 사람이 받아야 함 | W0-결과.md | 개발망에서 확정함 (2026-12-01) |
 | D-11 | "닫힌 기록 찾기"(7-1번 탭 6.5절)를 권장에서 **필수**로 올리고, 닫힌 뒤 같은 고유 번호로 다시 올린 기록에 표시를 붙인다. 발표에서는 "한 주기에 한 건을 체인이 막는다" 대신 "닫고 다시 올리면 그 흔적이 체인에 남아 드러난다"고 말한다 | W0 7번에서 보유자가 기록을 닫은 뒤 같은 nonce로 다시 만들 수 있음이 확인됨(W0-결과.md). 사람(팀)이 2026-11-30에 정함 | packages/judge (W4), 화면 표시 (W6), 0번 탭 CHK-T11, 7번 탭 부록 B | **사람이 정함** |
 | D-12 | 등록부 프로그램의 명령 만들기(5개)와 계정 해석(설정·서명자 정보·자산)을 `packages/core/src/registry.ts`에 둔다 | 7-1번 탭 2.1절에 이 일을 맡는 파일이 없음. 화면(lib/tx.ts)·서버·스크립트·시험이 같은 함수를 써야 함(7번 탭 3.2절). Anchor의 TS 도구는 @solana/kit과 맞지 않아 쓰지 않고, 구분값은 IDL과 대조해 같음을 확인함 | packages/core/src/registry.ts | 정함 |
 | D-13 | 체인 통합 시험은 Solana 기본 시험용 체인으로 돌린다: `anchor test --validator legacy` | Anchor 1.x의 기본 시험용 체인은 surfpool인데, 6번 탭 3.1절은 "증명 규격을 개발망에서 복제해 올린 시험용 체인"이고 Anchor.toml의 복제 설정은 Solana 기본 시험용 체인에서 동작함. 이 클라우드 환경은 IPv6가 없어 Anchor의 포트 검사가 늘 "사용 중"으로 나오므로, 여기서는 시험용 체인을 직접 띄우고 `pnpm exec vitest run --config tests/vitest.config.ts`로 같은 시험을 돌림 | Anchor.toml, tests/vitest.config.ts | 정함 |
@@ -49,7 +50,7 @@
 | D-42 | 없는 요청 번호는 API-04·08 NOT_HOLDER, API-05·11 NOT_ALLOWED(요청이 있는지 알리지 않음). 연락 방법이 비면 BAD_REQUEST, 1,000자 초과는 TOO_LONG(코드 포인트로 셈). 연락 방법을 승인 7일 뒤 지움 | A-9는 3·6번 탭대로 만듦 | apps/relay/src/requests.ts, cleanup.ts | 사람 확인 필요 (A-9) |
 | D-43 | 요청 기록을 data/requests.log와 표준 출력에 남김. 데이터베이스 apps/relay/data/relay.db(저장소에 올리지 않음), secure_delete 켬, WAL 안 씀. 환경 변수 PORT(기본 8787), HOST(기본 127.0.0.1)를 더함. CORS는 모든 출처에 엶(정적 화면이 다른 출처에서 오고 쿠키를 쓰지 않음). 오류 형식을 한곳에 모은 errors.ts를 더함 | audit:server가 요청 기록을 검색하게(점검 보고서 B-18). 지운 값이 파일에 남지 않게 | apps/relay/src | 정함 |
 | D-44 | 서버는 8.3절 규칙대로 증명 규격 명령을 넓게 받음(서버를 payer로 둔 발급 권한·양식 만들기 포함). 서버 SOL을 지키는 것은 1분 30건 한도뿐 | 8.3절을 좁히면 문서와 달라짐. createAttestation과 등록부 명령만 받게 좁힐지는 사람이 정함 | apps/relay/src/relay.ts | 사람 확인 필요 |
-| D-45 | 시험용 지갑(7-3 T-02)은 next dev이면서 `NEXT_PUBLIC_TEST_WALLET=1`일 때만 켜짐. `next build`에서 이 변수가 켜져 있으면 빌드를 멈춤. 열쇠는 코드에 없고 화면의 파일 칸(`test-wallet-key-file`)으로 고른 keys 파일이 그 탭의 메모리에만 있음 | 시험용 지갑이 실제 배포에 섞이지 않게. 정적 빌드 결과(out/)에 흔적이 없음을 확인함 | apps/web/lib/testWallet.ts, next.config.mjs | 정함 |
+| D-45 | 시험용 지갑(7-3 T-02)은 next dev이면서 `NEXT_PUBLIC_TEST_WALLET=1`일 때만 켜짐. `next build`에서 이 변수가 켜져 있으면 빌드를 멈춤. 열쇠는 코드에 없고 화면의 파일 칸(`test-wallet-key-file`)으로 고른 keys 파일이 그 탭의 메모리에만 있음 | 시험용 지갑이 실제 배포에 섞이지 않게. 정적 빌드 결과(out/)에 시험용 지갑을 켜는 코드와 열쇠 파일 칸이 없음을 확인함(오류만 던지는 함수의 문구 한 줄은 남음. 2026-12-01 전수조사 때 문장을 바로잡음) | apps/web/lib/testWallet.ts, next.config.mjs | 정함 |
 | D-46 | 화면의 환경 변수: `NEXT_PUBLIC_RPC_URL`(기본 개발망), `NEXT_PUBLIC_RELAY_FEE_PAYER`(서버 수수료 공개키, 문서에 알려 주는 API가 없어 빌드 설정값), `NEXT_PUBLIC_RELAY_URL`(비우면 같은 출처 /api), `NEXT_PUBLIC_REGISTRY_PROGRAM_ID`. 정적 내보내기에서 `/asset/*`, `/record/*`는 한 장(`/asset/_`, `/record/_`)으로 돌려주고 주소는 주소 줄에서 읽음 | REQ-N-05 정적 배포. 배포하는 쪽이 경로를 돌려줘야 함 | apps/web/lib/config.ts, usePathAddress.ts, scripts/serve-out.mjs | 정함 |
 | D-47 | 이름표: `explorer-link`는 SCR-03의 거래 번호 탐색기 링크에만 붙임. 07-3 4절에 없는 이름표를 e2e가 누르는 모든 요소에 더함(목록은 apps/web 코드의 data-testid) | 점검 보고서 A-5 | apps/web/components | 정함 |
 | D-48 | SCR-01 한 줄의 기록 수는 항목별 기록 수의 합, 최근 기록은 그 가운데 가장 늦은 시각, 정렬은 화면이 함. SCR-02의 약속 이력과 기록마다의 거래 번호는 체인에서 직접 읽음(앞 60줄까지) | 서버 응답에 칸이 없음(점검 보고서 A-14, D-41) | apps/web/components/screens/AssetSearch.tsx, AssetDetail.tsx | 정함 |
@@ -60,7 +61,7 @@
 | D-53 | 상태 글자: 주기 칸은 "기록됨/기록 없음", 기록 이력과 상세는 "유효/정정됨/규칙 밖(RULE-0n)"에 표시(해지된 보유자, 유출 분쟁, 닫힌 기록)를 덧붙임 | 점검 보고서 A-25 | apps/web/components | 정함 |
 | D-54 | 서버에 닿지 않으면 SCR-01·02·03은 3.5절 문구를 보이고 체인에서 직접 읽어 계산함. 서버 응답을 못 받았거나 NOT_CONFIRMED이면 그 거래가 만드는 계정이 체인에 생겼는지 직접 확인해 확정으로 보임 | 점검 보고서 A-26. 4번 탭 3.5절 "조회는 체인에서 직접 읽어 계속할 수 있다" | apps/web/components/screens, TxProgress.tsx | 정함 |
 | D-55 | TC-JDG-10의 비교 범위: 판정 결과의 칸 10개를 글자 단위로 비교하고 intro·introPublic은 뺌. 서버의 computedAt과 slot을 그대로 넣어 다시 계산 | 점검 보고서 A-16 | apps/web/lib/recalc.ts | 정함 |
-| D-56 | SCR-05 주기 목록은 최근 100개 주기만 확인. SCR-07에 체인 등록은 됐는데 이름 저장이 실패하면 "이름 다시 넣기" 단추. SCR-04는 등록되지 않은 지갑도 막지 않고 안내만 함(D-10과 같은 쪽, 점검 보고서 A-10) | 조회 비용. 체인과 서버가 어긋났을 때 되돌릴 길 | apps/web/components/screens | 사람 확인 필요 (A-10) |
+| D-56 | SCR-05 주기 목록은 최근 100개 주기만 확인. SCR-07에 체인 등록은 됐는데 이름 저장이 실패하면 "이름 다시 넣기" 단추. SCR-04는 등록되지 않은 지갑도 막지 않고 안내만 함(7-1번 탭 13.2절과 같은 쪽, 점검 보고서 A-10. 예전에 "D-10과 같은 쪽"이라 적은 것은 잘못된 참조여서 2026-12-01 전수조사 때 고침) | 조회 비용. 체인과 서버가 어긋났을 때 되돌릴 길 | apps/web/components/screens | 사람 확인 필요 (A-10) |
 | D-57 | TC-N-02의 "저장소 검색" 명령으로 `pnpm audit:repo`를 둠. 범위는 전체 커밋 이력, index, 추적 안 된 파일이고, 씨앗에서 만든 공개키가 맞는 열쇠 모양만 발견으로 셈 | 7-1 11절이 명령을 정하지 않음(점검 보고서 A-28). audit:* 이름과 맞춤. 서명 64바이트 같은 오탐을 거르려고 | scripts/audit-repo.ts, package.json | 정함 |
 | D-58 | audit:chain이 찾는 값은 scripts/lib/demo-data.ts 한곳에서 가져옴(회사 이름, 식별값 여러 꼴, seed 입금액 9개의 숫자 글자와 정수 꼴). 기록 계정이 없거나 seed 자산이 없으면 끝난 값 2(전제 미충족) | 빈 체인에서 "깨끗함"으로 끝나지 않게 | scripts/audit-chain.ts, scripts/lib/audit.ts, demo-data.ts | 정함 |
 | D-59 | audit:server는 apps/relay/data 전부(relay.db, requests.log, handoffs/)에서 PPR-PLAINTEXT-CHECK, 원본 파일 이름(기본 deposit.csv, deposit-edited.csv, 나머지는 인자), 잠기지 않은 묶음의 흔적(manifest.json, ppr-bundle)을 UTF-8·UTF-16LE·base64로 찾고, handoffs/ 파일이 PPR1로 시작하는지 봄 | 점검 보고서 B-18(6번 탭의 범위). 묶음은 압축 없이 담겨 평문이 그대로 보임 | scripts/audit-server.ts | 정함 |
@@ -97,7 +98,28 @@
 | D-90 | 하이라이트의 자료 순서: H-3 정정은 장면 1의 1-3 가동 기록에만 하고 1-5 입금 기록(장면 3·4가 씀)은 건드리지 않음. H-4는 전달함을 고른 새 접촉 요청을 씀(E2E-05는 그대로). H-2 빈 칸은 심은 자료 뒤 올리지 않은 주기를 쓰고 없으면 한 주기를 기다림. seed는 바꾸지 않음 | 다른 장면의 확인을 바꾸지 않기 위함 | apps/web/e2e/demo.spec.ts | 정함 |
 | D-91 | 결정적 순간 연출(6곳: 장면 2 거부, H-1 닫힌 기록, H-4 일치, 장면 3 불일치, H-5 묶음 대조, 장면 4 같음): 시험이 영역과 큰 자막을 장면 기록에 적고 make-video가 최대 1.6배 확대, 큰 자막, 모의 띠 덧그림, 서버가 꺼진 동안 중계 서버 로그 칸을 붉게 하고 "중계 서버 꺼짐" 표시. 영상에만 있고 제품 화면에는 없음. 큰 자막은 B.3·B.3-1의 주장 문장 그대로이고 쓰지 않는 말을 시험 시작과 시간표 만들 때 두 번 검사 | 사용자 요청(결정적 순간 연출). 4번 탭 3.3절·3.6절 | apps/web/e2e/narration.ts, terminal-log.ts, make-video.mjs, cue-sheet.mjs | 사람 확인 필요 |
 | D-92 | 발표 자료 초안 B.3-1 하이라이트 표의 주장은 정의서 문장(REQ-F-12·17·21·22·30·31)을 그대로 옮김("~어야 한다" 꼴). 빠진 주기만 〔제안〕 | 문서에 없는 발표 문구를 혼자 정하지 않기 위함(CLAUDE.md 4절) | 산출물/발표-자료-초안.md | 사람 확인 필요 |
-| D-10 | W0를 먼저 시험용 체인(개발망의 증명 규격 프로그램을 복제)에서 돌렸다. 개발망 결과는 SOL을 받은 뒤 다시 돌려 확정한다 | 개발망의 명령줄 SOL 지급이 닫혀 있음("The RPC faucet is closed on this cluster"). 웹 지급처(faucet.solana.com)는 사람이 받아야 함 | W0-결과.md | 개발망에서 확정함 (2026-12-01) |
+| D-93 | 중계 서버는 기록 닫기 거래(증명 규격 7 closeAttestation, 11 closeTokenizedAttestation)를 누가 payer이든 중계하지 않음(③에서 PROGRAM_NOT_ALLOWED). payer 자리 표에서도 뺌 | 서버가 수수료를 내면 기록 지우기를 돕는 셈. 1번 탭 5.3절 "지우지 않습니다", CLAUDE.md 5절, D-89가 5번 탭 2.3절(증명 규격 명령 허용)보다 순위가 높음. 2026-12-01 전수조사에서 서버를 payer로 둔 닫기 거래가 통과함을 발견. createCredential 등 다른 명령을 좁히는 일(D-44)은 그대로 사람이 정함 | apps/relay/src/relay.ts, apps/relay/test/relay.test.ts | 정함 |
+| D-94 | 보유자 등록(CH-01→CH-07)·해지(CH-07→CH-02)의 명령 묶기와 기록 올리기 인자(nonce, 양식, 자료, 만료)를 core 한곳(`registerHolderIxs`, `revokeHolderIxs`, `recordAttestationArgs`)에 둠. core는 sas-lib에 의존하지 않고 부르는 쪽이 sas-lib 함수를 넘김 | CLAUDE.md 7절 "서명자 목록 바꾸기 명령의 이름과 인자 → 한곳에". 의존과 lockfile을 늘리지 않는 가장 덜 바꾸는 길 | packages/core/src/registry.ts, apps/web/lib/tx.ts, scripts/lib/chain.ts, tests/ | 정함 |
+| D-95 | 흩어진 값을 core 상수로 모음: `RECORD_EXPIRY`(0, W0 6번), `periodStart`, `ASSET_HOLDER_OFFSET`/`ASSET_TYPE_OFFSET`, `instructionDisc`, `CIPHER_MAGIC`, `DEPLOYED_REGISTRY_PROGRAM_ID`. w0-check는 scripts/lib/chain.ts의 양식 칸을 가져다 씀 | CLAUDE.md 4절(계산식은 core만), 7절(값을 한곳에) | packages/core/src/*, apps/web, apps/relay, packages/crypto, scripts | 정함 |
+| D-96 | 중계 서버의 요청 기록과 500 오류 기록에는 주소의 물음표 앞까지만 남김 | 7-1번 탭 14.2절 "주소, 상태 코드, 지갑, 걸린 시간만", 1번 탭 4절(어느 증권사가 어느 자산을 보는지는 영업 정보). 조건의 idHash가 기한 없이 남았음 | apps/relay/src/server.ts | 정함 |
+| D-97 | 본문이 너무 클 때 전달함 주소에서만 "20MB" 문구를 쓰고, 다른 주소는 "요청을 받지 않았습니다. 본문이 이 주소가 받는 크기보다 너무 큽니다. 본문을 줄여 다시 보내세요." (code는 TOO_LARGE 그대로) | CLAUDE.md 6절 오류 문구 순서. 5번 탭에는 TOO_LARGE가 API-04에만 있어 code를 새로 만들지 않음 | apps/relay/src/server.ts | 정함 |
+| D-98 | 식별값 다듬기에서 a–z만 대문자로 바꿈(전각 영문, ß 등은 그대로). 공백 처리는 그대로 | 5번 탭 3.2절 "영문은 대문자로". 7-1번 탭 3.3절 시험 벡터는 그대로 | packages/core/src/hash.ts | 정함 |
+| D-99 | 판정기: 올라간 시각이 자산 등록 시각보다 앞선 기록은 규칙 밖(RULE-03). RULE-03 검사의 맨 앞(서명자 검사보다 앞, 3번 탭 JDG-01 순서). 같은 초는 등록 전으로 보지 않음 | 1번 탭 RULE-03 "자산이 등록돼 있고", 1절 "등록하기 전의 실적은 이 기록에 담기지 않습니다". 자산 주소를 미리 계산할 수 있고 증명 규격은 자산 칸을 검사하지 않아 등록 전 기록이 유효로 셀 수 있었음. 7-1 6.2절 목록에 없는 검사를 더함 | packages/judge/src/validity.ts | 사람 확인 필요 |
+| D-100 | D-24 넓힘: 닫힌 기록 찾기에 "유효한 기록이 있는 끝난 주기에서 남은 가장 작은 정정 순번 m>0이면 순번 0..m-1 자리"를 더함(원래 기록만 닫고 정정을 남긴 경우). 정정 순번 사이의 빈 자리와 끝나지 않은 주기의 닫기는 여전히 찾지 못함 | D-11(닫고 다시 올린 흔적을 드러냄). 목록 화면의 closed:false(D-41)는 그대로 | packages/judge/src/closed.ts, load.ts | 사람 확인 필요 |
+| D-101 | 화면 정리: 주소·해시는 모두 `Addr`(누르면 복사, 주소는 탐색기 단추). 다른 화면으로 가는 링크는 주소 옆 "자산 상세"/"기록 상세" 글자로 따로 둠. SCR-07은 목록 → 등록 → 해지 순서로 바꾸며 해지 영역에 "대상" 고르기를 새로 둠. SCR-09는 결과 표 → 합계 → 다른 자산의 것 → 확인서 순서, 줄을 누르면 SCR-03. SCR-08은 승인된 요청에 전달 상태를 늘 보임. SCR-03은 결과 → 안내 문장 → 계산한 해시 순서, 접촉 요청 링크는 `#contact`, SCR-09 링크 "묶음째로 이 자산의 기록 전체와 한 번에 대조"(문구는 Claude가 정함) | 4번 탭 3.4절, SCR-03·07·08·09 표, 7-2 V-05, CLAUDE.md 6절 | apps/web/components/** , app/globals.css | 사람 확인 필요 (화면 모양) |
+| D-102 | 주기 길이가 4,294,967,295초를 넘을 때 문구: "주기 길이를 받지 않았습니다. 4,294,967,295초를 넘는 주기 길이는 체인에 적을 수 없습니다. 그보다 짧은 주기 길이를 넣으세요." | 4번 탭 3.5절 표에 없는 오류(무엇이, 왜, 이제 무엇을). 전에는 "1초 이상이어야 합니다"로 이유가 틀렸음 | apps/web/lib/commit.ts | 정함 |
+| D-103 | 체인 시험은 거부의 이유까지 확인: TC-AST-02·TC-REC-02는 "already in use"(TC-AST-02는 오류 번호 0도), TC-REC-03은 증명 규격 SignerNotAuthorized(5) | 6번 탭 "실패"가 다른 이유의 실패로 통과하지 않게 | tests/asset.ts, tests/record.ts, tests/helpers.ts | 정함 |
+| D-104 | 시험 결과는 docs 사본을 고치지 않고 `시험-결과.md`(6번 탭 3.3절의 방식)와 `W0-결과.md`(0번 탭 CHK-T에 옮길 답)에 따로 적음. 원본 문서에 옮겨 적는 일은 사람이 함 | CLAUDE.md 2절 "어긋난 곳은 고치지 말고 알림", docs/는 사본 | 시험-결과.md, W0-결과.md | 정함 |
+| D-105 | 개발망 쓰기 잠금: 스크립트(scripts/lib/chain.ts의 send, w0-check의 send)는 접속점이 내 컴퓨터(127.0.0.1, localhost)가 아니면 `PPR_DEVNET_WRITE=1` 없이는 거래를 보내지 않고 멈춤. 읽기는 막지 않음. CLAUDE.md 맨 아래에 "팀 운영 규칙(문서 밖)"을 더해 AI 도구도 개발망에 쓰지 않게 함 | 팀원 요청(2026-12-01): AI가 저장소를 읽고 개발망을 건드려 시연 기록과 충돌하지 않게. 올라간 기록은 지울 수 없음(1번 탭 5.3절). 개발망은 담당자 한 명만 씀 | scripts/lib/chain.ts, scripts/w0-check.ts, CLAUDE.md, 협업-규칙.md 7절, 팀원-시작하기.md, 산출물/실행-설명서.md | 사람이 정함 |
+| D-106 | 장면 2·4의 자막과 위 띠를 발표 자료 초안 B.3의 주장(D-11 반영본)으로 맞춤. 7-3번 탭 1절의 옛 문구("바꿔 올릴 수 없고", "운영자도 보유자도")를 쓰지 않음 | 하이라이트 1(보유자가 닫고 다시 올림)과 모순. D-11. 7-3번 탭 문구는 팀이 고칠 일(문서는 고치지 않음) | apps/web/e2e/demo.spec.ts, make-video.mjs | 정함 |
+| D-107 | 하이라이트 번호를 B.3-1의 1~6으로 통일하고 바로잡기와 중복 등록은 한 꼭지 "하이라이트 3·4". 장면 파일 이름에도 번호를 넣음(D-88의 H-1~H-5 표기를 바꿈) | 영상·시간표·발표 초안의 번호가 서로 달라 발표자가 헷갈림 | apps/web/e2e/*, 산출물/* | 정함 |
+| D-108 | 시연·권장 화면 시험의 브라우저를 전체 Chromium(channel "chromium")에 한국어(--lang=ko, LANG/LANGUAGE=ko)로 띄움 | locale만으로는 파일 칸이 "Choose File"로 남음(headless shell에 한국어 자원 없음). 시험 환경을 바꾸는 것 | apps/web/e2e/demo.config.ts, playwright.config.ts | 사람 확인 필요 |
+| D-109 | "일치"의 안내 문장이 화면 배치상 확대 영역 밖이면 영상에 화면 글자(MATCH_DISCLAIMER) 그대로 덧그리고 덧그림이라고 밝힘 | 4번 탭 SCR-03 "일치 옆에 늘" 안내 문장. 모의 띠 덧그림(D-91)과 같은 방식 | apps/web/e2e/make-video.mjs | 정함 |
+| D-110 | 쓰지 않는 말 목록은 apps/web/lib/messages.ts의 FORBIDDEN_WORDS 한곳. e2e는 가져다 쓰고, 발표 문구 전용("막는다", "비용을 줄인다")은 narration에만 덧붙임 | CLAUDE.md 7절(값을 한곳에) | apps/web/e2e/helpers.ts, narration.ts | 정함 |
+| D-111 | 권장 화면 시험의 "7일 뒤" 확인은 E2E_RELAY_RESTART가 없으면 건너뛰지 않고 실패 | CLAUDE.md 4절 "시험을 건너뛰게 하지 않습니다" | apps/web/e2e/recommended.spec.ts | 정함 |
+| D-112 | W6-7 화면 시험을 권장 화면 시험에 더함: SCR-07에서 새 보유자 등록 → 그 보유자로 SCR-04·SCR-05 → SCR-02 기록 수 → 해지 → SCR-05 문구(TC-ISS-03 화면 부분). 새 열쇠는 apps/web/e2e/out/w6-7/에 만들고 끝에 해지(D-35 한도) | 7번 탭 4.5절 W6-7에 자동 시험도 사람 확인 기록도 없었음 | apps/web/e2e/recommended.spec.ts | 정함 |
+| D-113 | close-reupload.ts(하이라이트 1의 시험 도구)는 보유자 열쇠가 payer와 수수료 납부자. 시험용 체인에서만 보유자에게 SOL을 넣고 중계는 거치지 않음 | "보유자가 자기 기록을 닫는" 흉내. 중계 서버는 닫기 거래를 받지 않음(D-93) | apps/web/e2e/close-reupload.ts | 정함 |
+| D-114 | 시험-결과.md 7절에서 화면 층 케이스를 시험용 체인·자동 브라우저로 통과한 것은 "조건부 통과"로 따로 셈(6번 탭 1.4·3.1은 개발망·크롬·사람) | D-72를 좁힘. 7번 탭 1.2절 완료 기준 2번은 그래서 아직 미충족 | 시험-결과.md | 정함 |
 
 ## 쓴 도구의 버전 (CLAUDE.md 7절, 7-1번 탭 13.3절)
 
@@ -117,6 +139,14 @@
 | vitest | 5.1.2 |
 | Anchor (anchor-cli, anchor-lang) | 1.2.2 (2.0은 시험판이라 쓰지 않음) |
 | Solana 빌드 도구 (platform-tools) | v1.57 (자동 설치가 GitHub 응답을 읽지 못해 릴리스 파일을 직접 받아 `~/.cache/solana/v1.57`에 풂) |
+| Next.js | 16.4.6 |
+| React | 19.3.1 |
+| @solana/react | 5.5.1 |
+| @wallet-standard/react | 1.0.3 |
+| Fastify (중계 서버) | 5.12.8 |
+| better-sqlite3 (중계 서버) | 13.2.0 |
+| fflate (증빙 묶음) | 0.8.3 |
+| Playwright (@playwright/test, 시연 시험) | 1.63.0 (이 환경에 미리 설치된 Chromium을 씀) |
 
 ## 개발망에 올린 것
 
@@ -126,6 +156,7 @@
 | 서비스용 발급 권한 `ppr-registry-v1` | `KUjsHqUK6hyCezggFsbdtGEKukUQGJVf1xKgVFuPre6` | 2026-12-01 |
 | 양식 3개 (가동·입금·검증) | `ABQw1iewhuwHQhGdiv7zJwor4nDd8uHqSfutAr6s2jUV`, `9gjqft8ssjvx8RW5RSBKMkdNjQ6KkXkURm7YgrFJWDDx`, `5XtjJPnUrjxYvTUuZvtsaoDSMVdCpyftRJJT71uiBH6h` | 2026-12-01 |
 | 설정 계정 | `EBqv54HKMawDAooyqS4uktgTJUNiGBLjr4aZBj7BeV41` (주소표 addresses.devnet.json) | 2026-12-01 |
+| 시연 자산 3건 (`pnpm seed`) | holder-1 모의 선사 A `C4NB5JPd45ZPCJiyCjmZaNEw7FQyJDteMm1gw9CAc4ek`, holder-2 모의 선사 B `BK4RxrCCjqSJELUpk7WZp1Z27MYQYyqst21QJr5m3hRS`, holder-3 모의 선사 C `9rhJjRz8GkpZoXim2HAdY2mjT9Eomtn1RbNj6F2Zyyqi`. 탐색기: `https://explorer.solana.com/address/<주소>?cluster=devnet` (같은 열쇠·같은 식별값이라 시험용 체인의 주소와 같음. 2026-12-01 개발망에서 세 계정이 등록부 프로그램 소유로 있음을 다시 읽어 확인) | 2026-12-01 |
 | W0 시험용 발급 권한과 양식 | `DzNV7yvMsizGTGzTfdiFVikbnMvcHWPn7up11HrkLDEg`, `r4PsvnJHm2VpKemET9RpSNxoLHJBcLS5NssoeAMfVZZ` (D-07, 서비스용 아님) | 2026-12-01 |
 
 프로그램의 열쇠 파일(`target/deploy/registry-keypair.json`, 사본 `keys/registry-program.json`)은 저장소에 올리지 않습니다. 이 열쇠를 잃으면 프로그램 주소를 새로 만들어야 하고, 개발망의 프로그램을 고쳐 올리는 데는 권한자(admin) 열쇠가 필요합니다.

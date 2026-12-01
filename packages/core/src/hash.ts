@@ -24,9 +24,10 @@ export function sha256(data: Uint8Array): Uint8Array {
   return nobleSha256(data);
 }
 
-/** ① 앞뒤 공백을 뗀다 ② 영문을 대문자로 ③ 공백과 붙임표(-)를 모두 지운다 */
+/** ① 앞뒤 공백을 뗀다 ② 영문(a~z)만 대문자로 ③ 공백과 붙임표(-)를 모두 지운다.
+ *  ②에 toUpperCase()를 쓰지 않는다. 영문 밖의 글자까지 바꿔(ß→SS, ﬁ→FI 등) 5번 탭 3.2절 "영문은 대문자로"보다 넓기 때문이다 */
 export function normalizeId(raw: string): string {
-  return raw.trim().toUpperCase().replace(/[\s-]/g, "");
+  return raw.trim().replace(/[a-z]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 32)).replace(/[\s-]/g, "");
 }
 
 /** SHA-256( ASSET_PREFIX ‖ 종류 1바이트 ‖ normalizeId(raw)의 UTF-8 ) */

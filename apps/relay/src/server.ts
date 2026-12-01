@@ -54,6 +54,9 @@ export interface Ctx {
 
 export type RelayServer = FastifyInstance & { ctx: Ctx };
 
+/** 요청 주소에서 물음표 앞까지만 (요청 기록과 오류 처리에 씀) */
+export const pathOnly = (url: string): string => url.split("?", 1)[0];
+
 export async function buildServer(opts: ServerOptions): Promise<RelayServer> {
   mkdirSync(opts.dataDir, { recursive: true });
   const db = openDb(join(opts.dataDir, "relay.db"));
@@ -86,10 +89,11 @@ export async function buildServer(opts: ServerOptions): Promise<RelayServer> {
   });
   app.options("/*", async (_req, reply) => reply.code(204).send());
 
-  // 요청 기록(14.2절): 주소, 상태 코드, 지갑, 걸린 시간만. 본문과 contact, memo, intro는 남기지 않는다
+  // 요청 기록(14.2절): 주소, 상태 코드, 지갑, 걸린 시간만. 본문과 contact, memo, intro는 남기지 않는다.
+  // 주소는 물음표 앞까지만 남긴다. 조건(예: API-02의 idHash, type)은 어느 증권사가 어느 자산을 찾는지를 드러내기 때문이다(1번 탭 4절)
   const logFile = join(opts.dataDir, "requests.log");
   app.addHook("onResponse", async (req, reply) => {
-    const line = `${new Date().toISOString()} ${req.method} ${req.url} ${reply.statusCode} ${requestWallet.get(req) ?? "-"} ${Math.round(reply.elapsedTime)}ms`;
+    const line = `${new Date().toISOString()} ${req.method} ${pathOnly(req.url)} ${reply.statusCode} ${requestWallet.get(req) ?? "-"} ${Math.round(reply.elapsedTime)}ms`;
     try { appendFileSync(logFile, line + "\n"); } catch { /* 기록 실패로 요청을 막지 않음 */ }
     if (opts.logToStdout !== false) console.log(line);
   });
@@ -98,13 +102,18 @@ export async function buildServer(opts: ServerOptions): Promise<RelayServer> {
   app.setErrorHandler((err: FastifyError | ApiError, req, reply) => {
     if (err instanceof ApiError) return reply.code(err.status).send({ code: err.code, message: err.message, ...err.extra });
     const fe = err as FastifyError;
-    if (fe.code === "FST_ERR_CTP_BODY_TOO_LARGE")
-      return reply.code(413).send({ code: "TOO_LARGE", message: "본문이 너무 큽니다. 전달함에는 20MB까지 올릴 수 있습니다." });
+    if (fe.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
+      // 전달함(API-04)이면 20MB 한도 문구. 다른 주소는 거부된 것 → 이유 → 할 일 순서의 일반 문구 (CLAUDE.md 6절)
+      const message = pathOnly(req.url).startsWith("/api/handoffs/")
+        ? "본문이 너무 큽니다. 전달함에는 20MB까지 올릴 수 있습니다. 원본은 직접 건네세요."
+        : "요청을 받지 않았습니다. 본문이 이 주소가 받는 크기보다 너무 큽니다. 본문을 줄여 다시 보내세요.";
+      return reply.code(413).send({ code: "TOO_LARGE", message });
+    }
     if (fe.statusCode && fe.statusCode >= 400 && fe.statusCode < 500) {
       const code = req.url.startsWith("/api/relay") ? "BAD_TX" : "BAD_REQUEST";
       return reply.code(400).send({ code, message: fe.message });
     }
-    console.error(`[relay] ${req.method} ${req.url}: ${fe.message}`);
+    console.error(`[relay] ${req.method} ${pathOnly(req.url)}: ${fe.message}`);
     return reply.code(500).send({ code: "INTERNAL", message: `서버 안에서 오류가 났습니다: ${fe.message}` });
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ code: "NOT_FOUND", message: "없는 주소입니다." }));

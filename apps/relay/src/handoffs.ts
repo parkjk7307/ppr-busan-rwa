@@ -10,6 +10,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
+import { CIPHER_MAGIC } from "@ppr/core";
 import { ApiError, decodeBase64 } from "./errors";
 import { SEVEN_DAYS_SEC, now } from "./clock";
 import type { Auth } from "./auth";
@@ -19,7 +20,8 @@ import type { Db } from "./db";
 export const HANDOFF_MAX_BYTES = 20 * 1024 * 1024;
 /** API-04 본문 한도: base64로 늘어난 크기(4/3)와 JSON 칸을 담을 여유 */
 export const HANDOFF_BODY_LIMIT = Math.ceil((HANDOFF_MAX_BYTES * 4) / 3) + 1024 * 1024;
-const MAGIC = Buffer.from("PPR1");
+/** 암호문 파일의 머리 글자 (5번 탭 3.5절). 값은 core의 CIPHER_MAGIC 하나만 씀 (암호화하는 @ppr/crypto와 같은 값) */
+const MAGIC = Buffer.from(CIPHER_MAGIC);
 
 interface ReqRow { id: number; owner: string; requester: string; status: string; enc_pubkey: Buffer | null }
 interface HandoffRow { request_id: number; path: string | null; wrapped_key: Buffer | null; size: number; uploaded_at: number; state: string }
@@ -55,7 +57,7 @@ export function registerHandoffRoutes(app: FastifyInstance, ctx: { db: Db; auth:
     // ④ 크기가 20MB 이하인가
     if (blob && blob.length > HANDOFF_MAX_BYTES) throw new ApiError(413, "TOO_LARGE", "전달함에는 20MB까지 올릴 수 있습니다. 원본은 직접 건네세요.");
     // ⑤ 앞 4바이트가 PPR1인가 (감싼 열쇠가 없어도 받을 수 없음)
-    if (!blob || blob.length < 4 || !MAGIC.equals(Buffer.from(blob.subarray(0, 4))) || !wrapped || wrapped.length === 0)
+    if (!blob || blob.length < MAGIC.length || !MAGIC.equals(Buffer.from(blob.subarray(0, MAGIC.length))) || !wrapped || wrapped.length === 0)
       throw new ApiError(400, "BAD_BLOB", "잠근 증빙 묶음(PPR1로 시작)과 감싼 열쇠를 함께 보내야 합니다.");
     // ⑥ 이미 올린 것이 있으면 그 파일을 지움 ⑦ data/handoffs/<번호>에 저장하고 state를 uploaded, uploaded_at을 지금으로
     const rel = join("handoffs", String(r.id));

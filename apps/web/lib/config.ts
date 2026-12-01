@@ -1,9 +1,10 @@
 // 화면의 설정값을 한곳에 모음 (CLAUDE.md 7절 "값을 코드 여러 곳에 흩어 적지 않습니다").
 // 정적 파일로 내보내므로(REQ-N-05) 값은 빌드할 때의 NEXT_PUBLIC_* 환경 변수로 정해진다.
 import type { Address } from "@solana/kit";
+import { DEPLOYED_REGISTRY_PROGRAM_ID } from "@ppr/core";
 
-/** 개발망에 올린 등록부 프로그램 주소 (DECISIONS.md "개발망에 올린 것"). 시험용 체인도 같은 열쇠로 올려 주소가 같다 */
-const DEFAULT_PROGRAM_ID = "6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku";
+/** 개발망에 올린 등록부 프로그램 주소 (DECISIONS.md "개발망에 올린 것"). 시험용 체인도 같은 열쇠로 올려 주소가 같다. 값은 core 한곳에 둠 */
+const DEFAULT_PROGRAM_ID = DEPLOYED_REGISTRY_PROGRAM_ID;
 /** 스크립트와 같은 기본값: 개발망 (DECISIONS.md D-28) */
 const DEFAULT_RPC_URL = "https://api.devnet.solana.com";
 

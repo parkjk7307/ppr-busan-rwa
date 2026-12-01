@@ -1,5 +1,7 @@
 // API-02·03 조회 (W5-3, 7-1번 탭 8.3절): 판정기(@ppr/judge)의 결과를 그대로 준다.
 // TC-JDG-10(서버와 브라우저가 글자 단위로 같음)의 서버 쪽 전제: 응답에서 intro를 빼면 judgeAsset의 출력과 글자 단위로 같음.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { generateKeyPairSigner } from "@solana/kit";
 import { judgeAsset } from "@ppr/judge";
@@ -89,6 +91,19 @@ describe("API-02 자산 목록", () => {
     expect((await t.app.inject({ method: "GET", url: "/api/assets?type=2" })).json().assets).toHaveLength(1);
     // 없으면 빈 목록
     expect((await t.app.inject({ method: "GET", url: `/api/assets?idHash=${"00".repeat(32)}` })).json().assets).toEqual([]);
+  });
+
+  it("요청 기록에는 물음표 앞의 주소만 남고 조건(type, idHash)은 남지 않음 (7-1번 탭 14.2절 \"주소, 상태 코드, 지갑, 걸린 시간만\")", async () => {
+    const s = await sample();
+    const t = await makeApp([s.i1, s.i2, s.i3]);
+    const hex = toHex(s.id);
+    expect((await t.app.inject({ method: "GET", url: `/api/assets?type=1&idHash=${hex}` })).statusCode).toBe(200);
+    const log = readFileSync(join(t.dir, "requests.log"), "utf8");
+    expect(log).toMatch(/ GET \/api\/assets 200 /);
+    expect(log).not.toContain("?");
+    expect(log).not.toContain("idHash");
+    expect(log).not.toContain(hex);
+    expect(log).not.toContain("type=");
   });
 
   it("조건의 형식이 틀리면 BAD_QUERY (idHash는 16진수 소문자 64자, type은 1~255)", async () => {

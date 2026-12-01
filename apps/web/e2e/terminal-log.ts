@@ -9,7 +9,7 @@
 //  - step  : 시험 자막(장면의 단계 설명). 예전에는 화면 위의 "[시험 자막]" 띠였고, 지금은 영상의 단계 칸에만 보인다.
 //            say는 그 단계에서 발표자가 말할 줄(narration.ts). 영상에는 그리지 않고 시연 대본 시간표(산출물/시연-대본-시간표.md)에만 쓴다
 //  - focus : 결정적 순간. 그 창에서 확대할 영역(시험이 locator.boundingBox()로 잰 화면 좌표, px)과 큰 자막(발표 자료 초안 B.3·B.3-1의 주장 문장),
-//            확대가 이어지는 길이(ms). make-video.mjs가 이 값대로 브라우저 영상을 확대하고 자막과 모의 띠를 덧그린다(제품 화면에는 넣지 않음)
+//            확대가 이어지는 길이(ms), note(확대 영역 밖에 있어 덧그릴 화면의 안내 문장, 글자는 화면 그대로). make-video.mjs가 이 값대로 브라우저 영상을 확대하고 자막과 모의 띠를 덧그린다(제품 화면에는 넣지 않음)
 //  - server: 이 시험의 중계 서버가 꺼짐(off)·다시 켜짐(on). make-video.mjs가 꺼진 동안 중계 서버 로그 칸을 붉게 하고 "중계 서버 꺼짐"을 크게 보인다
 // 시각 t는 그 장면의 첫 브라우저 창 영상이 시작한 때부터의 초(소수 셋째 자리). 창이 둘인 장면 5는 창마다 시작 시각(start)을 따로 적는다.
 // 저장: 장면이 통과하면 산출물/시연-영상/<장면 파일 이름>.터미널.json, 실패하면 apps/web/e2e/out/video-failed/에.
@@ -23,7 +23,7 @@ export type TermEvent = { t: number } & (
   | { kind: "signal"; pid: number; signal: string; target: string }
   | { kind: "relay"; stream: "stdout" | "stderr"; text: string }
   | { kind: "step"; window: string; title: string; lines: string[]; say?: { text: string; from: string } }
-  | { kind: "focus"; window: string; box: { x: number; y: number; w: number; h: number }; text: string; from: string; ms: number }
+  | { kind: "focus"; window: string; box: { x: number; y: number; w: number; h: number }; text: string; from: string; ms: number; note?: string }
   | { kind: "server"; state: "off" | "on" }
 );
 
@@ -94,8 +94,8 @@ class SceneLog {
     this.add({ t: this.now(), kind: "step", window, title, lines, ...(say ? { say } : {}) });
   }
 
-  focus(window: string, box: { x: number; y: number; w: number; h: number }, text: string, from: string, ms: number) {
-    this.add({ t: this.now(), kind: "focus", window, box, text, from, ms });
+  focus(window: string, box: { x: number; y: number; w: number; h: number }, text: string, from: string, ms: number, note?: string) {
+    this.add({ t: this.now(), kind: "focus", window, box, text, from, ms, ...(note ? { note } : {}) });
   }
   server(state: "off" | "on") {
     this.add({ t: this.now(), kind: "server", state });
