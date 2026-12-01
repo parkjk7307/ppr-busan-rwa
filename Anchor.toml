@@ -15,7 +15,7 @@ registry = "6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku"
 
 [provider]
 cluster = "localnet"
-wallet = "/home/user/blockchain-ppr/keys/admin.json"
+wallet = "keys/admin.json"
 
 [scripts]
 test = "pnpm exec vitest run --config tests/vitest.config.ts"

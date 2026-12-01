@@ -4,7 +4,10 @@ import {
   AccountRole, getAddressDecoder, getAddressEncoder, type Address, type Instruction, type TransactionSigner,
 } from "@solana/kit";
 import { sha256 } from "./hash";
-import { MAX_ITEMS, MAX_VERSIONS } from "./constants";
+import { MAX_ITEMS, MAX_VERSIONS, RECORD_EXPIRY } from "./constants";
+import { issuerPda } from "./addresses";
+import { recordNonce } from "./nonce";
+import { encodeRecordData } from "./data";
 
 const SYSTEM_PROGRAM = "11111111111111111111111111111111" as Address;
 const addrEnc = getAddressEncoder();
@@ -138,4 +141,77 @@ export function decodeAsset(b: Uint8Array): AssetAccount {
     if (v < versionCount) versions.push({ startsAt, endsAt, items });
   }
   return { holder, assetType, idHash, registeredAt, versionCount, versions };
+}
+
+// ───────────── 증명 규격 명령과 함께 쓰는 묶기 (7-1번 탭 4.3·5.3·5.4절) ─────────────
+// 화면(apps/web/lib/tx.ts)과 스크립트(scripts/lib/chain.ts)가 따로 갖던 명령 묶기와 인자 만들기를 여기 하나로 모은다
+// (CLAUDE.md 7절 "서명자 목록 바꾸기 명령의 이름과 인자 → 한곳에"). core는 sas-lib에 의존하지 않으므로, 명령을 만드는
+// sas-lib 함수는 부르는 쪽이 넘긴다(sas-lib의 getChangeAuthorizedSignersInstruction을 그대로 넘김). W0 8번에서 명령의
+// 이름이나 인자가 달라지면 이 파일의 SasBuilders와 아래 두 함수만 고친다.
+
+/** core가 쓰는 sas-lib 함수의 모양. sas-lib의 같은 이름 함수를 그대로 넘긴다 */
+export interface SasBuilders {
+  /** 서명자 목록 바꾸기 (CH-07). 목록 전체를 바꿔 끼운다 (7-1번 탭 5.4절) */
+  getChangeAuthorizedSignersInstruction(input: { payer: TransactionSigner; authority: TransactionSigner; credential: Address; signers: Address[] }): Instruction;
+}
+
+export interface HolderTxCtx {
+  programId: Address;
+  /** 관리 열쇠: 등록부 명령의 admin이자 발급 권한의 권한자(authority) */
+  admin: TransactionSigner;
+  /** 비용을 내는 열쇠 (4.2절: 화면과 스크립트 모두 관리 열쇠) */
+  payer: TransactionSigner;
+  config: Address;
+  credential: Address;
+  /** 발급 권한의 지금 서명자 목록 (부르는 쪽이 fetchCredential로 읽어 넘김, 5.4절 1번) */
+  currentSigners: readonly Address[];
+  sas: SasBuilders;
+}
+
+const changeSigners = (c: HolderTxCtx, signers: Address[]) =>
+  c.sas.getChangeAuthorizedSignersInstruction({ payer: c.payer, authority: c.admin, credential: c.credential, signers });
+
+/** ISS-01 보유자 등록: register_issuer(CH-01) → 서명자 목록 바꾸기(CH-07). 한 거래에 넣어 보낸다 (4.3절).
+ *  새 목록 = 지금 목록에서 그 공개키를 뺀 뒤 끝에 더한 전체 (5.4절 2·3번) */
+export async function registerHolderIxs(c: HolderTxCtx, signer: Address, nameHash: Uint8Array): Promise<Instruction[]> {
+  const issuer = await issuerPda(c.programId, signer);
+  return [
+    registerIssuerIx({ programId: c.programId, admin: c.admin, payer: c.payer, config: c.config, issuer, signer, nameHash }),
+    changeSigners(c, [...c.currentSigners.filter((s) => s !== signer), signer]),
+  ];
+}
+
+/** ISS-02 보유자 해지: 서명자 목록 바꾸기(CH-07) → revoke_issuer(CH-02). 한 거래에 넣어 보낸다 (4.3절).
+ *  새 목록 = 지금 목록에서 그 공개키만 뺀 전체 (5.4절 2·3번) */
+export async function revokeHolderIxs(c: HolderTxCtx, signer: Address, reason: number): Promise<Instruction[]> {
+  const issuer = await issuerPda(c.programId, signer);
+  return [
+    changeSigners(c, c.currentSigners.filter((s) => s !== signer)),
+    revokeIssuerIx({ programId: c.programId, admin: c.admin, config: c.config, issuer, reason }),
+  ];
+}
+
+export interface RecordAttestationInput {
+  credential: Address;
+  /** 설정 계정의 양식 목록. 항목 코드 n의 양식이 n−1번째 */
+  schemas: readonly Address[];
+  asset: Address; item: number; version: number; period: number; correction: number;
+  /** 기록에 서명하는 보유자 (createAttestation의 authority) */
+  signer: Address;
+  docHash: Uint8Array; reason: number;
+}
+
+/**
+ * 기록 올리기(CH-06) 명령 getCreateAttestationInstruction의 인자 가운데 주소 계산과 서명자를 뺀 것 (7-1번 탭 5.3절 1·2·4·6번).
+ * 부르는 쪽은 nonceAddress로 기록 주소(deriveAttestationPda, 3번)를 계산하고, payer·authority·attestation을 더해 명령을 만든다.
+ */
+export function recordAttestationArgs(a: RecordAttestationInput): {
+  nonce: Uint8Array; nonceAddress: Address; credential: Address; schema: Address; data: Uint8Array; expiry: number;
+} {
+  const schema = a.schemas[a.item - 1];
+  if (!schema) throw new Error(`항목 ${a.item}의 양식이 설정 계정에 없음`);
+  const assetBytes = Uint8Array.from(addrEnc.encode(a.asset));
+  const nonce = recordNonce(assetBytes, a.item, a.version, a.period, a.correction, Uint8Array.from(addrEnc.encode(a.signer)));
+  const data = encodeRecordData({ asset: assetBytes, version: a.version, period: a.period, correction: a.correction, docHash: a.docHash, reason: a.reason });
+  return { nonce, nonceAddress: addrDec.decode(nonce), credential: a.credential, schema, data, expiry: RECORD_EXPIRY };
 }

@@ -13,7 +13,7 @@ import {
   type Address, type KeyPairSigner, type Rpc, type Signature, type SolanaRpcApi, type Transaction,
 } from "@solana/kit";
 import { SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS } from "sas-lib";
-import { sha256 } from "@ppr/core";
+import { instructionDisc } from "@ppr/core";
 import { ApiError, decodeBase64 } from "./errors";
 import { now } from "./clock";
 
@@ -22,9 +22,8 @@ export const COMPUTE_BUDGET_PROGRAM = "ComputeBudget1111111111111111111111111111
 const SET_COMPUTE_UNIT_LIMIT = 2;
 export const RATE_LIMIT = { count: 30, windowSec: 60 } as const;
 
-const enc = new TextEncoder();
-/** Anchor 명령 구분값: sha256("global:<이름>")의 앞 8바이트 (등록부 프로그램) */
-const anchorDisc = (name: string) => Buffer.from(sha256(enc.encode(`global:${name}`)).slice(0, 8)).toString("hex");
+/** 등록부 명령 구분값의 16진수 글자. 구분값 계산은 core의 instructionDisc 하나만 씀 (CLAUDE.md 4절) */
+const anchorDisc = (name: string) => Buffer.from(instructionDisc(name)).toString("hex");
 
 /**
  * 명령마다 "payer" 자리(계정 목록의 몇 번째인지). payer 자리가 없는 명령은 null.
@@ -39,9 +38,15 @@ const REGISTRY_PAYER_SLOT = new Map<string, number | null>([
   [anchorDisc("change_commitment"), null],
 ]);
 /** 증명 규격 명령 번호 → payer 자리. 0 createCredential, 1 createSchema, 3 changeAuthorizedSigners, 4 changeSchemaDescription,
- * 5 changeSchemaVersion, 6 createAttestation, 7 closeAttestation, 9 tokenizeSchema, 10 createTokenizedAttestation, 11 closeTokenizedAttestation.
- * 2 changeSchemaStatus와 228 emitEvent는 payer가 없음 */
-const SAS_PAYER_SLOT = new Map<number, number>([[0, 0], [1, 0], [3, 0], [4, 0], [5, 0], [6, 0], [7, 0], [9, 0], [10, 0], [11, 0]]);
+ * 5 changeSchemaVersion, 6 createAttestation, 9 tokenizeSchema, 10 createTokenizedAttestation.
+ * 2 changeSchemaStatus와 228 emitEvent는 payer가 없음.
+ * 7 closeAttestation과 11 closeTokenizedAttestation(기록 닫기)은 일부러 넣지 않는다. 서버가 그 명령의 어느 자리에 있든
+ * (payer 자리 포함) ④에서 PAYER_MISUSE로 거부된다. 올라간 기록은 지우지 않고(1번 탭 5.3절, CLAUDE.md 5절
+ * "올라간 기록을 지우거나 고치는 기능을 만듦" 금지), 중계 서버에는 닫는 기능을 두지 않기 때문이다(DECISIONS.md D-89).
+ * 그 밖의 명령을 좁히는 일(D-44)은 사람이 정한다 */
+/** 중계하지 않는 증명 규격 명령: 7 closeAttestation, 11 closeTokenizedAttestation (③) */
+const CLOSE_INSTRUCTIONS = new Set([7, 11]);
+const SAS_PAYER_SLOT = new Map<number, number>([[0, 0], [1, 0], [3, 0], [4, 0], [5, 0], [6, 0], [9, 0], [10, 0]]);
 
 function payerSlot(program: Address, registry: Address, data: ArrayLike<number>): number | null {
   if (program === SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS) return data.length ? SAS_PAYER_SLOT.get(data[0]) ?? null : null;
@@ -82,6 +87,10 @@ export async function checkRelayTx(b64: unknown, opts: { server: Address; regist
   for (const ix of msg.instructions) {
     const program = keys[ix.programAddressIndex];
     const data = ix.data ?? new Uint8Array();
+    // 기록 닫기(증명 규격 7 closeAttestation, 11 closeTokenizedAttestation)는 누가 payer이든 중계하지 않는다.
+    // 서버가 거래 수수료를 내면 기록을 지우는 일을 돕는 셈이기 때문 (1번 탭 5.3절 "지우지 않습니다", CLAUDE.md 5절, D-89)
+    if (program === SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS && CLOSE_INSTRUCTIONS.has(data[0]))
+      throw new ApiError(400, "PROGRAM_NOT_ALLOWED", "기록 닫기 거래는 중계하지 않습니다. 올라간 기록은 지우지 않고 정정 기록으로 바로잡습니다. 정정은 기록 올리기 화면의 \"정정\"에서 하세요.");
     if (program === SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS || program === opts.registry) continue;
     if (program === COMPUTE_BUDGET_PROGRAM && data[0] === SET_COMPUTE_UNIT_LIMIT) continue;
     throw new ApiError(400, "PROGRAM_NOT_ALLOWED", `증명 규격과 등록부 프로그램이 아닌 명령이 있습니다: ${program}`);

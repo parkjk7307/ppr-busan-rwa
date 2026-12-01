@@ -9,7 +9,9 @@ import {
   setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
   verifySignature, type Address, type Blockhash, type Instruction, type KeyPairSigner, type Transaction,
 } from "@solana/kit";
-import { deriveAttestationPda, getCreateAttestationInstruction } from "sas-lib";
+import {
+  deriveAttestationPda, getCloseAttestationInstruction, getCloseTokenizedAttestationInstruction, getCreateAttestationInstruction,
+} from "sas-lib";
 import { EMPTY_HASH, assetPda, changeCommitmentIx, encodeRecordData, idHash, recordNonce, registerAssetIx } from "@ppr/core";
 import { REGISTRY, makeApp } from "./util";
 import { ApiError } from "../src/errors";
@@ -143,6 +145,45 @@ describe("API-01 거래 중계 (TC-REC-04의 서버 부분)", () => {
     expect(t.sender.sent).toHaveLength(0);
   });
 
+  it("③ 기록 닫기(closeAttestation, closeTokenizedAttestation)의 payer 자리에 서버가 있어도 PROGRAM_NOT_ALLOWED — ③에서 먼저 거부되어 ④까지 가지 않음 (1번 탭 5.3절, D-89)", async () => {
+    const t = await makeApp();
+    const holder = await generateKeyPairSigner();
+    const server = createNoopSigner(t.feePayer.address);
+    const attestation = (await generateKeyPairSigner()).address;
+    const close = getCloseAttestationInstruction({ payer: server, authority: holder, credential: CREDENTIAL, attestation });
+    const r1 = await relay(t.app, await partial(t.feePayer.address, [close]));
+    expect(r1.status).toBe(400);
+    expect(r1.body.code).toBe("PROGRAM_NOT_ALLOWED");
+    const any = async () => (await generateKeyPairSigner()).address;
+    const closeTok = getCloseTokenizedAttestationInstruction({
+      payer: server, authority: holder, credential: CREDENTIAL, attestation,
+      attestationMint: await any(), sasPda: await any(), attestationTokenAccount: await any(),
+    });
+    const r2 = await relay(t.app, await partial(t.feePayer.address, [closeTok]));
+    expect(r2.status).toBe(400);
+    expect(r2.body.code).toBe("PROGRAM_NOT_ALLOWED");
+    expect(t.sender.sent).toHaveLength(0);
+  });
+
+  it("③ 기록 닫기 명령은 보유자가 payer여도(서버는 거래 수수료만) 받지 않음 — 서버는 기록을 지우는 거래를 중계하지 않음 (1번 탭 5.3절, CLAUDE.md 5절, D-89)", async () => {
+    const t = await makeApp();
+    const holder = await generateKeyPairSigner();
+    const attestation = (await generateKeyPairSigner()).address;
+    const close = getCloseAttestationInstruction({ payer: holder, authority: holder, credential: CREDENTIAL, attestation });
+    const r1 = await relay(t.app, await partial(t.feePayer.address, [close]));
+    expect(r1.status).toBe(400);
+    expect(r1.body.code).toBe("PROGRAM_NOT_ALLOWED");
+    const any = async () => (await generateKeyPairSigner()).address;
+    const closeTok = getCloseTokenizedAttestationInstruction({
+      payer: holder, authority: holder, credential: CREDENTIAL, attestation,
+      attestationMint: await any(), sasPda: await any(), attestationTokenAccount: await any(),
+    });
+    const r2 = await relay(t.app, await partial(t.feePayer.address, [closeTok]));
+    expect(r2.status).toBe(400);
+    expect(r2.body.code).toBe("PROGRAM_NOT_ALLOWED");
+    expect(t.sender.sent).toHaveLength(0);
+  });
+
   it("서버가 아닌 서명자의 서명이 빠졌거나 틀리면 BAD_TX (서버는 빠진 서명을 채우지 않음)", async () => {
     const t = await makeApp();
     const holder = await generateKeyPairSigner();
@@ -200,6 +241,22 @@ describe("API-01 거래 중계 (TC-REC-04의 서버 부분)", () => {
     } finally {
       delete process.env.PPR_TEST_NOW_OFFSET_SEC;
     }
+  });
+
+  it("본문이 너무 크면 413 TOO_LARGE. 전달함이 아닌 주소에서는 전달함 문구가 아니라 거부·이유·할 일 순서의 일반 문구 (CLAUDE.md 6절)", async () => {
+    const t = await makeApp();
+    const res = await t.app.inject({ method: "POST", url: "/api/relay", payload: { transaction: "A".repeat(2 * 1024 * 1024) } });
+    expect(res.statusCode).toBe(413);
+    const body = res.json();
+    expect(body.code).toBe("TOO_LARGE");
+    expect(body.message).not.toContain("전달함");
+    expect(body.message).not.toContain("20MB");
+    // 무엇이 거부됐는가 → 왜인가 → 이제 무엇을 하면 되는가
+    const [what, why, next] = ["받지 않았습니다", "너무 큽니다", "다시 보내세요"].map((s) => body.message.indexOf(s));
+    expect(what).toBeGreaterThanOrEqual(0);
+    expect(why).toBeGreaterThan(what);
+    expect(next).toBeGreaterThan(why);
+    expect(t.sender.sent).toHaveLength(0);
   });
 
   it("⑥ 체인이 거부하면 CHAIN_REJECTED를 체인의 오류 내용과 함께 그대로 돌려줌", async () => {

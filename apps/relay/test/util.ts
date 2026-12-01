@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { address, generateKeyPairSigner, getBase64Decoder, signBytes, type Address, type KeyPairSigner, type Transaction } from "@solana/kit";
 import { judgeAsset, type JudgeInput } from "@ppr/judge";
-import { toHex } from "@ppr/core";
+import { DEPLOYED_REGISTRY_PROGRAM_ID, toHex } from "@ppr/core";
 import { buildServer, type RelayServer } from "../src/server";
 import type { AssetReader } from "../src/assets";
 import type { Sender } from "../src/relay";
 
-export const REGISTRY = address("6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku");
+export const REGISTRY = address(DEPLOYED_REGISTRY_PROGRAM_ID);
 
 /** 손으로 만든 판정기 입력을 체인처럼 돌려주는 가짜 읽기 */
 export function fakeReader(admin: Address, inputs: JudgeInput[] = []): AssetReader & { inputs: Map<string, JudgeInput>; judgeCalls: number } {

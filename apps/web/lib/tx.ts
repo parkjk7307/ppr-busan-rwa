@@ -8,12 +8,13 @@ import {
   getSignatureFromTransaction, getTransactionDecoder, getTransactionEncoder, pipe, setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash, type Address, type Instruction, type Signature,
 } from "@solana/kit";
-import { fetchCredential, getChangeAuthorizedSignersInstruction, getCreateAttestationInstruction } from "sas-lib";
+import { deriveAttestationPda, fetchCredential, getChangeAuthorizedSignersInstruction, getCreateAttestationInstruction } from "sas-lib";
 import {
-  assetPda, changeCommitmentIx, encodeRecordData, issuerPda, registerAssetIx, registerIssuerIx, revokeIssuerIx, type ConfigAccount, type Item,
+  assetPda, changeCommitmentIx, issuerPda, recordAttestationArgs, registerAssetIx, registerHolderIxs, revokeHolderIxs,
+  type ConfigAccount, type HolderTxCtx, type Item,
 } from "@ppr/core";
 import { PROGRAM_ID } from "./config";
-import { addrBytes, bytesAddr, configPdaAddress, recordAddress, rpc } from "./chain";
+import { configPdaAddress, rpc } from "./chain";
 import { api } from "./api";
 
 /** 중계 서버의 수수료용 공개키. 서버가 알려 주는 주소가 5번 탭에 없어 빌드할 때의 환경 변수로 받는다 (보고서 참고) */
@@ -48,15 +49,16 @@ export interface RecordTxArgs {
   reason: number;
 }
 
-/** 7-1번 탭 5.3절의 1~7번. 만료는 0 (W0 6번에서 받아들여짐, constants.ts FAR_EXPIRY 참고) */
+/** 7-1번 탭 5.3절의 1~7번. 인자(고유 번호, 양식, 자료, 만료 RECORD_EXPIRY)는 core의 recordAttestationArgs가 만든다 (스크립트와 같은 함수) */
 export async function buildRecordTx(a: RecordTxArgs): Promise<{ wire: Uint8Array; attestation: Address; nonce: Uint8Array; data: Uint8Array }> {
   const payer = requireRelayPayer();
-  const { address: attestation, nonce } = await recordAddress(a.config, a.asset, a.item, a.version, a.period, a.correction, a.holder);
-  const schema = a.config.schemas[a.item - 1];
-  const data = encodeRecordData({ asset: addrBytes(a.asset), version: a.version, period: a.period, correction: a.correction, docHash: a.docHash, reason: a.reason });
+  const { nonce, nonceAddress, credential, schema, data, expiry } = recordAttestationArgs({
+    credential: a.config.credential, schemas: a.config.schemas, asset: a.asset, item: a.item, version: a.version, period: a.period,
+    correction: a.correction, signer: a.holder, docHash: a.docHash, reason: a.reason,
+  });
+  const [attestation] = await deriveAttestationPda({ credential, schema, nonce: nonceAddress });
   const ix = getCreateAttestationInstruction({
-    payer: createNoopSigner(payer), authority: createNoopSigner(a.holder), credential: a.config.credential, schema, attestation,
-    nonce: bytesAddr(nonce), data, expiry: 0,
+    payer: createNoopSigner(payer), authority: createNoopSigner(a.holder), credential, schema, attestation, nonce: nonceAddress, data, expiry,
   });
   return { wire: await compile(payer, [ix as Instruction]), attestation, nonce, data };
 }
@@ -76,34 +78,26 @@ export async function buildChangeCommitmentTx(a: { holder: Address; asset: Addre
   return { wire: await compile(payer, [ix]) };
 }
 
-/** ISS-01: register_issuer(CH-01)와 서명자 목록 바꾸기(CH-07)를 한 거래로 (7-1번 탭 4.3절). 관리 열쇠가 수수료와 비용을 냄 */
-export async function buildRegisterIssuerTx(a: { config: ConfigAccount; admin: Address; signer: Address; nameHash: Uint8Array }): Promise<{ wire: Uint8Array; issuer: Address }> {
-  const cred = await fetchCredential(rpc, a.config.credential, { commitment: "confirmed" });
-  const issuer = await issuerPda(PROGRAM_ID, a.signer);
-  const admin = createNoopSigner(a.admin);
-  const ixs: Instruction[] = [
-    registerIssuerIx({ programId: PROGRAM_ID, admin: a.admin, payer: a.admin, config: await configPdaAddress(), issuer, signer: a.signer, nameHash: a.nameHash }),
-    getChangeAuthorizedSignersInstruction({
-      payer: admin, authority: admin, credential: a.config.credential,
-      signers: [...cred.data.authorizedSigners.filter((s) => s !== a.signer), a.signer],
-    }) as Instruction,
-  ];
-  return { wire: await compile(a.admin, ixs), issuer };
+/** 보유자 등록·해지의 공통 준비: 지금 서명자 목록을 읽고(5.4절 1번) core의 묶기 함수에 넘길 값을 만듦. 관리 열쇠가 수수료와 비용을 냄 */
+async function holderCtx(config: ConfigAccount, adminAddr: Address): Promise<HolderTxCtx> {
+  const cred = await fetchCredential(rpc, config.credential, { commitment: "confirmed" });
+  const admin = createNoopSigner(adminAddr);
+  return {
+    programId: PROGRAM_ID, admin, payer: admin, config: await configPdaAddress(), credential: config.credential,
+    currentSigners: cred.data.authorizedSigners, sas: { getChangeAuthorizedSignersInstruction },
+  };
 }
 
-/** ISS-02: 서명자 목록 바꾸기(CH-07)와 revoke_issuer(CH-02)를 한 거래로 */
+/** ISS-01: register_issuer(CH-01)와 서명자 목록 바꾸기(CH-07)를 한 거래로 (7-1번 탭 4.3절). 묶기는 core의 registerHolderIxs (스크립트와 같은 함수) */
+export async function buildRegisterIssuerTx(a: { config: ConfigAccount; admin: Address; signer: Address; nameHash: Uint8Array }): Promise<{ wire: Uint8Array; issuer: Address }> {
+  const ixs = await registerHolderIxs(await holderCtx(a.config, a.admin), a.signer, a.nameHash);
+  return { wire: await compile(a.admin, ixs), issuer: await issuerPda(PROGRAM_ID, a.signer) };
+}
+
+/** ISS-02: 서명자 목록 바꾸기(CH-07)와 revoke_issuer(CH-02)를 한 거래로. 묶기는 core의 revokeHolderIxs (스크립트와 같은 함수) */
 export async function buildRevokeIssuerTx(a: { config: ConfigAccount; admin: Address; signer: Address; reason: number }): Promise<{ wire: Uint8Array; issuer: Address }> {
-  const cred = await fetchCredential(rpc, a.config.credential, { commitment: "confirmed" });
-  const issuer = await issuerPda(PROGRAM_ID, a.signer);
-  const admin = createNoopSigner(a.admin);
-  const ixs: Instruction[] = [
-    getChangeAuthorizedSignersInstruction({
-      payer: admin, authority: admin, credential: a.config.credential,
-      signers: cred.data.authorizedSigners.filter((s) => s !== a.signer),
-    }) as Instruction,
-    revokeIssuerIx({ programId: PROGRAM_ID, admin: a.admin, config: await configPdaAddress(), issuer, reason: a.reason }),
-  ];
-  return { wire: await compile(a.admin, ixs), issuer };
+  const ixs = await revokeHolderIxs(await holderCtx(a.config, a.admin), a.signer, a.reason);
+  return { wire: await compile(a.admin, ixs), issuer: await issuerPda(PROGRAM_ID, a.signer) };
 }
 
 const b64 = getBase64Decoder(); // 바이트 → base64 글자

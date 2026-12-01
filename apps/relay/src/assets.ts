@@ -5,7 +5,7 @@
 import type { FastifyInstance } from "fastify";
 import { getBase58Decoder, isAddress, type Address, type Base58EncodedBytes, type Rpc, type SolanaRpcApi } from "@solana/kit";
 import { judgeAsset, loadConfig, loadJudgeInput, type JudgeResult } from "@ppr/judge";
-import { ASSET_ID_HASH_OFFSET, ASSET_SIZE, assetPda, decodeAsset, fromHex, type ConfigAccount } from "@ppr/core";
+import { ASSET_ID_HASH_OFFSET, ASSET_SIZE, ASSET_TYPE_OFFSET, assetPda, decodeAsset, fromHex, type ConfigAccount } from "@ppr/core";
 import { ApiError } from "./errors";
 import { now } from "./clock";
 import type { Auth } from "./auth";
@@ -25,8 +25,6 @@ export interface AssetReader {
 }
 
 const COMMITMENT = "confirmed" as const;
-/** 자산 계정 안에서 자산 종류(1바이트)의 자리: 식별값 해시 바로 앞 (8 + 32). 7-1번 탭 4.1절 */
-const ASSET_TYPE_OFFSET = ASSET_ID_HASH_OFFSET - 1;
 const b58 = getBase58Decoder();
 
 /** 실제 체인을 읽는 AssetReader. 계정 해석은 core, 판정 입력 모으기는 judge의 함수만 쓴다 */

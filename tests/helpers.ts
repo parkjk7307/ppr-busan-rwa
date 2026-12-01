@@ -2,7 +2,7 @@
 // 설정(5.1절)과 등록·해지 거래(4.3절)는 스크립트와 같은 함수(scripts/lib/chain.ts)를 쓴다
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createKeyPairSignerFromBytes, type Address, type Instruction, type KeyPairSigner } from "@solana/kit";
+import { createKeyPairSignerFromBytes, type Address, type Instruction, type KeyPairSigner, type Rpc, type SolanaRpcApi } from "@solana/kit";
 import {
   connect, ensureChain, fundLocal, programId as scriptProgramId, registerHolderIxs as libRegisterHolderIxs,
   revokeHolderIxs as libRevokeHolderIxs,
@@ -12,7 +12,9 @@ export { CREDENTIAL_NAME, LAYOUT, FIELD_NAMES } from "../scripts/lib/chain";
 export const ROOT = join(import.meta.dirname, "..");
 export const RPC_URL = process.env.ANCHOR_PROVIDER_URL ?? process.env.RPC_URL ?? "http://127.0.0.1:8899";
 const conn = connect(RPC_URL);
-export const rpc = conn.rpc;
+/** 시험용 체인의 접속점. 시험은 늘 시험용 체인에서 돌아 시험용 체인의 명령까지 있는 형(Rpc<SolanaRpcApi>)으로 둠
+ *  (중계 서버의 chainReader·rpcSender, 판정기의 loadJudgeInput이 이 형을 받음) */
+export const rpc = conn.rpc as unknown as Rpc<SolanaRpcApi>;
 
 export function programId(): Address {
   return scriptProgramId();
@@ -38,6 +40,18 @@ export function anchorCode(e: unknown): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
+/** 거래가 실패하면 오류 번호(anchorCode와 같은 방법)와 오류 전체의 글자(프로그램 로그 포함)를, 성공하면 undefined.
+ *  "아무 오류나 실패로 치지" 않고 기대한 이유인지 보기 위해 씀 */
+export async function failureOf(p: Promise<unknown>): Promise<{ code: number | undefined; text: string } | undefined> {
+  try {
+    await p;
+    return undefined;
+  } catch (e) {
+    const text = JSON.stringify(e, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) + " " + String((e as Error)?.message);
+    return { code: anchorCode(e), text };
+  }
+}
+
 export async function accountBytes(a: Address): Promise<Uint8Array | null> {
   const r = await rpc.getAccountInfo(a, { encoding: "base64", commitment: "confirmed" }).send();
   return r.value ? Uint8Array.from(Buffer.from(r.value.data[0], "base64")) : null;
@@ -57,12 +71,12 @@ export async function setupChain(): Promise<Chain> {
 
 /** ISS-01: CH-01과 CH-07을 한 거래에 (4.3절). 관리 열쇠가 서명하고 냄 */
 export async function registerHolderIxs(c: Chain, signer: Address, name: string): Promise<Instruction[]> {
-  return libRegisterHolderIxs(rpc, { program: c.program, admin: c.admin, payer: c.admin, credential: c.credential, config: c.config }, signer, name);
+  return libRegisterHolderIxs(conn.rpc, { program: c.program, admin: c.admin, payer: c.admin, credential: c.credential, config: c.config }, signer, name);
 }
 
 /** ISS-02: CH-07과 CH-02를 한 거래에 (4.3절) */
 export async function revokeHolderIxs(c: Chain, signer: Address, reason: number): Promise<Instruction[]> {
-  return libRevokeHolderIxs(rpc, { program: c.program, admin: c.admin, payer: c.admin, credential: c.credential, config: c.config }, signer, reason);
+  return libRevokeHolderIxs(conn.rpc, { program: c.program, admin: c.admin, payer: c.admin, credential: c.credential, config: c.config }, signer, reason);
 }
 
 export async function blockTimeOf(sig: string): Promise<number> {

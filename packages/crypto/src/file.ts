@@ -2,8 +2,10 @@
 // 5번 탭 3.5절: AES-256-GCM, 파일 열쇠 32바이트와 초기값 12바이트를 올릴 때마다 새로 만듦.
 // 암호문 파일 = 글자 `PPR1` 4바이트 ‖ 초기값 12바이트 ‖ 암호화 결과(GCM 인증값 16바이트 포함).
 // 브라우저의 기본 암호 기능(crypto.subtle)만 쓴다. Node 22에서도 같은 코드가 돈다.
+import { CIPHER_MAGIC } from "@ppr/core";
 
-const MAGIC = new TextEncoder().encode("PPR1");
+/** 암호문 파일의 머리 글자 (5번 탭 3.5절). 값은 core의 CIPHER_MAGIC 하나만 씀 (중계 서버의 API-04 검사와 같은 값) */
+const MAGIC = new TextEncoder().encode(CIPHER_MAGIC);
 const KEY_LEN = 32;
 const IV_LEN = 12;
 const TAG_LEN = 16;
@@ -44,7 +46,7 @@ export async function encryptBundle(bytes: Uint8Array): Promise<{ blob: Uint8Arr
  */
 export async function decryptBundle(blob: Uint8Array, fileKey: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
   if (blob.length < MAGIC.length || MAGIC.some((b, i) => blob[i] !== b)) {
-    throw new Error("암호문 파일이 아님: 앞 4바이트가 PPR1이 아님");
+    throw new Error(`암호문 파일이 아님: 앞 ${MAGIC.length}바이트가 ${CIPHER_MAGIC}이 아님`);
   }
   if (blob.length < MAGIC.length + IV_LEN + TAG_LEN) throw new Error("암호문 파일이 너무 짧음");
   const iv = buf(blob.subarray(MAGIC.length, MAGIC.length + IV_LEN));
