@@ -49,6 +49,18 @@
 | D-42 | 없는 요청 번호는 API-04·08 NOT_HOLDER, API-05·11 NOT_ALLOWED(요청이 있는지 알리지 않음). 연락 방법이 비면 BAD_REQUEST, 1,000자 초과는 TOO_LONG(코드 포인트로 셈). 연락 방법을 승인 7일 뒤 지움 | A-9는 3·6번 탭대로 만듦 | apps/relay/src/requests.ts, cleanup.ts | 사람 확인 필요 (A-9) |
 | D-43 | 요청 기록을 data/requests.log와 표준 출력에 남김. 데이터베이스 apps/relay/data/relay.db(저장소에 올리지 않음), secure_delete 켬, WAL 안 씀. 환경 변수 PORT(기본 8787), HOST(기본 127.0.0.1)를 더함. CORS는 모든 출처에 엶(정적 화면이 다른 출처에서 오고 쿠키를 쓰지 않음). 오류 형식을 한곳에 모은 errors.ts를 더함 | audit:server가 요청 기록을 검색하게(점검 보고서 B-18). 지운 값이 파일에 남지 않게 | apps/relay/src | 정함 |
 | D-44 | 서버는 8.3절 규칙대로 증명 규격 명령을 넓게 받음(서버를 payer로 둔 발급 권한·양식 만들기 포함). 서버 SOL을 지키는 것은 1분 30건 한도뿐 | 8.3절을 좁히면 문서와 달라짐. createAttestation과 등록부 명령만 받게 좁힐지는 사람이 정함 | apps/relay/src/relay.ts | 사람 확인 필요 |
+| D-45 | 시험용 지갑(7-3 T-02)은 next dev이면서 `NEXT_PUBLIC_TEST_WALLET=1`일 때만 켜짐. `next build`에서 이 변수가 켜져 있으면 빌드를 멈춤. 열쇠는 코드에 없고 화면의 파일 칸(`test-wallet-key-file`)으로 고른 keys 파일이 그 탭의 메모리에만 있음 | 시험용 지갑이 실제 배포에 섞이지 않게. 정적 빌드 결과(out/)에 흔적이 없음을 확인함 | apps/web/lib/testWallet.ts, next.config.mjs | 정함 |
+| D-46 | 화면의 환경 변수: `NEXT_PUBLIC_RPC_URL`(기본 개발망), `NEXT_PUBLIC_RELAY_FEE_PAYER`(서버 수수료 공개키, 문서에 알려 주는 API가 없어 빌드 설정값), `NEXT_PUBLIC_RELAY_URL`(비우면 같은 출처 /api), `NEXT_PUBLIC_REGISTRY_PROGRAM_ID`. 정적 내보내기에서 `/asset/*`, `/record/*`는 한 장(`/asset/_`, `/record/_`)으로 돌려주고 주소는 주소 줄에서 읽음 | REQ-N-05 정적 배포. 배포하는 쪽이 경로를 돌려줘야 함 | apps/web/lib/config.ts, usePathAddress.ts, scripts/serve-out.mjs | 정함 |
+| D-47 | 이름표: `explorer-link`는 SCR-03의 거래 번호 탐색기 링크에만 붙임. 07-3 4절에 없는 이름표를 e2e가 누르는 모든 요소에 더함(목록은 apps/web 코드의 data-testid) | 점검 보고서 A-5 | apps/web/components | 정함 |
+| D-48 | SCR-01 한 줄의 기록 수는 항목별 기록 수의 합, 최근 기록은 그 가운데 가장 늦은 시각, 정렬은 화면이 함. SCR-02의 약속 이력과 기록마다의 거래 번호는 체인에서 직접 읽음(앞 60줄까지) | 서버 응답에 칸이 없음(점검 보고서 A-14, D-41) | apps/web/components/screens/AssetSearch.tsx, AssetDetail.tsx | 정함 |
+| D-49 | "모의": 자산에는 이름 칸이 없어 이름을 지어내지 않음. 보유자 이름은 서버의 이름을 체인의 이름 해시와 맞을 때만 보임. SCR-07 등록 칸에 "시연용은 이름 앞에 '모의'" 안내 | 점검 보고서 A-19 | apps/web/components/screens/AdminHolders.tsx | 사람 확인 필요 |
+| D-50 | 역할: 운영자는 설정 계정의 admin, 보유자는 서명자 목록으로 정함. 그 밖의 지갑은 열람자 | 점검 보고서 A-20 | apps/web/lib/wallet.ts, menu.ts | 정함 |
+| D-51 | SCR-05의 단계는 번호를 적지 않고 4번 탭 표의 순서와 제목만 씀. "내가 올린 기록"과 "묶음 합치기"는 결과 아래에 둠. 확인 단계에 고유 번호·소금·71바이트 자료·기록 주소·수수료 납부자를 모두 보임 | 점검 보고서 A-21, A-22. TC-REC-07이 "소금과 고유 번호가 화면에 보인 값과 같음"을 요구해, 7-2 5절의 "고유 번호는 화면에 내지 않음"(순위 4)보다 6번 탭(순위 2)을 따름 | apps/web/components/screens/HolderUpload.tsx | 정함 |
+| D-52 | "계정 보증금"은 "계정을 만드는 데 맡겨 두는 SOL(약 x SOL, 서버가 냄)"으로 씀 | 금지어 "보증"이 화면 문구보다 앞섬(점검 보고서 A-24, CLAUDE.md 5절) | apps/web/components/screens/HolderAssets.tsx | 정함 |
+| D-53 | 상태 글자: 주기 칸은 "기록됨/기록 없음", 기록 이력과 상세는 "유효/정정됨/규칙 밖(RULE-0n)"에 표시(해지된 보유자, 유출 분쟁, 닫힌 기록)를 덧붙임 | 점검 보고서 A-25 | apps/web/components | 정함 |
+| D-54 | 서버에 닿지 않으면 SCR-01·02·03은 3.5절 문구를 보이고 체인에서 직접 읽어 계산함. 서버 응답을 못 받았거나 NOT_CONFIRMED이면 그 거래가 만드는 계정이 체인에 생겼는지 직접 확인해 확정으로 보임 | 점검 보고서 A-26. 4번 탭 3.5절 "조회는 체인에서 직접 읽어 계속할 수 있다" | apps/web/components/screens, TxProgress.tsx | 정함 |
+| D-55 | TC-JDG-10의 비교 범위: 판정 결과의 칸 10개를 글자 단위로 비교하고 intro·introPublic은 뺌. 서버의 computedAt과 slot을 그대로 넣어 다시 계산 | 점검 보고서 A-16 | apps/web/lib/recalc.ts | 정함 |
+| D-56 | SCR-05 주기 목록은 최근 100개 주기만 확인. SCR-07에 체인 등록은 됐는데 이름 저장이 실패하면 "이름 다시 넣기" 단추. SCR-04는 등록되지 않은 지갑도 막지 않고 안내만 함(D-10과 같은 쪽, 점검 보고서 A-10) | 조회 비용. 체인과 서버가 어긋났을 때 되돌릴 길 | apps/web/components/screens | 사람 확인 필요 (A-10) |
 | D-10 | W0를 먼저 시험용 체인(개발망의 증명 규격 프로그램을 복제)에서 돌렸다. 개발망 결과는 SOL을 받은 뒤 다시 돌려 확정한다 | 개발망의 명령줄 SOL 지급이 닫혀 있음("The RPC faucet is closed on this cluster"). 웹 지급처(faucet.solana.com)는 사람이 받아야 함 | W0-결과.md | 개발망에서 확정함 (2026-12-01) |
 
 ## 쓴 도구의 버전 (CLAUDE.md 7절, 7-1번 탭 13.3절)

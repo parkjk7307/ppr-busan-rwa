@@ -1,0 +1,143 @@
+/* 색과 글자 크기는 정해진 것이 없다(7-2번 탭 7절). 상태는 색만으로 구분하지 않고 글자와 칸의 모양을 함께 쓴다(4번 탭 3.2절). */
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --ink: #1d232b;
+  --muted: #5b6573;
+  --line: #d6dbe2;
+  --accent: #1f5fbf;
+  --accent-ink: #ffffff;
+  --warn-bg: #fff6df;
+  --warn-line: #d9a400;
+  --err-bg: #fdecec;
+  --err-line: #c43c3c;
+  --ok-line: #2d7a46;
+  --cell: 18px;
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding-bottom: 56px; line-height: 1.5; }
+a { color: var(--accent); }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; }
+h1 { font-size: 1.45rem; margin: 0 0 4px; }
+h2 { font-size: 1.1rem; margin: 0 0 10px; }
+h3 { font-size: 1rem; margin: 0 0 8px; }
+.muted { color: var(--muted); }
+.small { font-size: 0.86rem; }
+
+/* 위쪽 틀 */
+.top { background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
+.top-inner { max-width: 1180px; margin: 0 auto; padding: 10px 20px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+.brand { font-weight: 700; color: var(--ink); text-decoration: none; }
+.menu { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+.menu-item { padding: 6px 10px; border-radius: 6px; text-decoration: none; color: var(--ink); border: 1px solid transparent; }
+.menu-item.active { border-color: var(--ink); font-weight: 600; }
+.menu-item:hover { background: var(--bg); }
+.wallet { display: flex; gap: 8px; align-items: center; position: relative; flex-wrap: wrap; }
+.wallet-name { font-size: 0.86rem; color: var(--muted); }
+.wallet-role { font-size: 0.86rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.wallet-menu { position: absolute; right: 0; top: 36px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; width: 340px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); }
+.test-wallet { font-size: 0.86rem; display: flex; flex-direction: column; gap: 4px; border-top: 1px dashed var(--line); padding-top: 8px; }
+.alert-inline { color: var(--err-line); font-size: 0.82rem; }
+
+/* 본문 */
+.page { max-width: 1180px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.spread { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.notice { border-left: 4px solid var(--line); padding: 6px 12px; color: var(--muted); margin: 0; }
+
+/* 단추와 입력 */
+.btn { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-ghost { background: transparent; color: var(--accent); }
+.btn-small { padding: 4px 10px; font-size: 0.88rem; display: inline-flex; gap: 6px; align-items: center; }
+input[type="text"], input[type="number"], select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+input[type="text"].wide { min-width: 360px; }
+label.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+
+/* 표 */
+table.list { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
+table.list th, table.list td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.list th { color: var(--muted); font-weight: 600; }
+table.list tr.clickable { cursor: pointer; }
+table.list tr.clickable:hover { background: var(--bg); }
+
+/* 주소 */
+.addr { display: inline-flex; gap: 6px; align-items: center; }
+.addr-copy { border: none; background: none; padding: 0; cursor: copy; color: inherit; }
+.addr-copy code { border-bottom: 1px dotted var(--muted); }
+.addr-explorer { font-size: 0.82rem; }
+.addr-copied { font-size: 0.78rem; color: var(--ok-line); }
+
+/* 상태 표시: 글자 + 모양 */
+.badge { display: inline-flex; gap: 4px; align-items: center; padding: 1px 8px; margin: 1px 4px 1px 0; border-radius: 4px; font-size: 0.86rem; white-space: nowrap; }
+.badge-filled { background: #e7eef9; border: 2px solid var(--ink); }
+.badge-outline { background: transparent; border: 2px solid var(--muted); }
+.badge-dashed { background: transparent; border: 2px dashed var(--err-line); }
+.badge-diamond { background: var(--warn-bg); border: 1px solid var(--warn-line); }
+.badge-mark { font-size: 0.9em; }
+
+/* 알림 */
+.alert { margin: 0; padding: 10px 12px; border-radius: 6px; }
+.alert-warn { background: var(--warn-bg); border: 1px solid var(--warn-line); }
+.alert-error { background: var(--err-bg); border: 1px solid var(--err-line); }
+.alert-ok { background: #eaf5ee; border: 1px solid var(--ok-line); }
+
+/* 요약 카드 (7-2번 탭 V-03: 가로로 나란히) */
+.cards { display: flex; gap: 12px; flex-wrap: wrap; }
+.card { flex: 1 1 200px; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: var(--panel); }
+.card h3 { margin-bottom: 6px; }
+.card .big { font-size: 1.5rem; font-weight: 700; }
+
+/* 주기 띠 */
+.strip { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.strip-cells { display: flex; flex-wrap: wrap; gap: 3px; }
+.cell { width: var(--cell); height: var(--cell); padding: 0; border-radius: 2px; cursor: pointer; font-size: 0; }
+.cell-filled { background: var(--ink); border: 2px solid var(--ink); }
+.cell-outline { background: transparent; border: 2px solid var(--muted); }
+.cell:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.strip-version { font-size: 0.8rem; color: var(--muted); align-self: center; padding: 0 4px; }
+.legend { display: flex; gap: 14px; font-size: 0.86rem; color: var(--muted); }
+.legend span { display: inline-flex; gap: 4px; align-items: center; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
+.legend .l-filled { background: var(--ink); border: 2px solid var(--ink); }
+.legend .l-outline { border: 2px solid var(--muted); }
+
+/* 다시 계산 결과 */
+.recalc { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+
+/* 대조 결과 (7-2번 탭 V-05: 그 영역에서 가장 큰 글자) */
+.verdict { font-size: 2.6rem; font-weight: 800; line-height: 1.1; padding: 8px 14px; border-radius: 8px; display: inline-flex; gap: 10px; align-items: center; }
+.verdict-match { border: 3px solid var(--ok-line); }
+.verdict-mismatch { border: 3px dashed var(--err-line); }
+.disclaimer { font-weight: 600; margin: 6px 0 0; }
+
+/* 거래 진행 */
+.tx-progress { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); display: flex; flex-direction: column; gap: 6px; }
+.tx-steps { display: flex; gap: 16px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.tx-step { color: var(--muted); }
+.tx-done { color: var(--ink); font-weight: 600; }
+.tx-now { color: var(--accent); font-weight: 700; }
+.tx-sig { margin: 0; font-size: 0.9rem; }
+
+/* 단계 (SCR-05) */
+.step { border-left: 4px solid var(--line); padding-left: 14px; }
+.step.active { border-left-color: var(--accent); }
+.step.locked { opacity: 0.5; }
+.values { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.86rem; word-break: break-all; }
+
+/* 모의 띠 (4번 탭 3.6절) */
+.mock-banner { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: #2b2f36; color: #fff; text-align: center; padding: 10px; font-weight: 700; letter-spacing: 0.02em; }
+.mock-mark { color: #ffd34d; }
+
+details.out-of-rule > summary { cursor: pointer; font-weight: 600; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tx-failed { color: var(--err-line); font-weight: 700; }
