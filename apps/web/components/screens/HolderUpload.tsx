@@ -26,6 +26,7 @@ import { ErrorText } from "@/components/ServerDown";
 import { Time } from "@/components/Time";
 import { TxProgress, useTx } from "@/components/TxProgress";
 import { useWallet } from "@/components/WalletProvider";
+import { Download, Edit, Ico, Upload } from "@/components/Icon";
 
 /** 주기 목록은 최근 것부터 이만큼만 확인함 (끝난 주기가 아주 많은 자산에서 조회가 끝없이 늘지 않게. 보고서 참고) */
 const PERIOD_LIMIT = 100;
@@ -311,7 +312,7 @@ export function HolderUpload() {
                   <div className="row">
                     <button type="button" className="btn" data-testid="bundle-download"
                       onClick={() => { downloadBytes(prepared.original!.bundle, prepared.original!.bundleName); setDownloaded(true); }}>
-                      증빙 묶음 내려받기
+                      <Ico icon={Download} />증빙 묶음 내려받기
                     </button>
                     <strong>{BUNDLE_NOTICE}</strong>
                   </div>
@@ -352,7 +353,7 @@ export function HolderUpload() {
               <p className="muted small">올라간 시각은 체인이 거래를 담은 블록의 시각으로 정하고, 여기서 적어 넣지 않습니다.</p>
             </>
           )}
-          <button type="button" className="btn" data-testid="upload-sign" onClick={sign} disabled={!ready || !built || tx.busy}>서명하고 올리기</button>
+          <button type="button" className="btn" data-testid="upload-sign" onClick={sign} disabled={!ready || !built || tx.busy}><Ico icon={Upload} />서명하고 올리기</button>
         </div>
         <TxProgress state={tx.state} />
       </section>
@@ -368,7 +369,7 @@ export function HolderUpload() {
           {result.bundle && (
             <p className="row">
               <button type="button" className="btn btn-ghost" data-testid="bundle-redownload" onClick={() => downloadBytes(result.bundle!.bytes, result.bundle!.name)}>
-                증빙 묶음 다시 내려받기
+                <Ico icon={Download} />증빙 묶음 다시 내려받기
               </button>
               <span className="small">{BUNDLE_NOTICE} (이 화면을 떠나면 다시 내려받을 수 없습니다)</span>
             </p>
@@ -452,7 +453,7 @@ function MyRecords({ config, asset, signer, tick, correcting, onCorrect }: {
                   {rows.some((x) => x.item === r.item && x.version === r.version && x.period === r.period && x.correction > r.correction)
                     ? <span className="muted small">정정됨</span>
                     : <button type="button" className="btn btn-small btn-ghost" data-testid="correction-button" data-record={r.address}
-                        disabled={correcting === r.address} onClick={() => onCorrect(r)}>정정</button>}
+                        disabled={correcting === r.address} onClick={() => onCorrect(r)}><Ico icon={Edit} />정정</button>}
                 </td>
               </tr>
             ))}

@@ -13,6 +13,7 @@ import { chainNow } from "@/lib/chain";
 import { explorerAddress } from "@/lib/config";
 import { formatKst } from "@/lib/format";
 import { MATCH_DISCLAIMER, MOCK_BANNER } from "@/lib/messages";
+import { Ico, Printer } from "./Icon";
 
 /** 4번 탭 SCR-09 대조 확인서의 맨 아래 문장 (점검 보고서 B-15: 4번 탭의 글자) */
 export const CERT_FOOTER = "이 문서는 대조한 사람의 컴퓨터에서 만든 출력물이며, 같은 파일로 누구나 다시 대조할 수 있습니다";
@@ -57,7 +58,7 @@ export function CertificateButton({ asset, rows, totals }: { asset: string; rows
     <>
       <div className="row">
         <button type="button" className="btn btn-ghost" data-testid="certificate-button" onClick={make} disabled={busy || rows.length === 0}>
-          대조 확인서 뽑기
+          <Ico icon={Printer} />대조 확인서 뽑기
         </button>
         <span className="muted small">결과를 한 장으로 만들어 인쇄 창을 엽니다. 종이나 PDF로 뽑을 수 있고, 서버에는 저장하지 않습니다.</span>
       </div>

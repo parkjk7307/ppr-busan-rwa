@@ -17,6 +17,7 @@ import { LIST_NOTICE, NO_ASSETS, NO_ASSETS_ID_HINT, say } from "@/lib/messages";
 import { introFirstLine } from "@/lib/contact";
 import { ErrorText, ServerDown } from "@/components/ServerDown";
 import { Time } from "@/components/Time";
+import { Copy, ExplorerLabel, Ico, InfoCircle, Search } from "@/components/Icon";
 
 interface Row {
   asset: string;
@@ -151,13 +152,13 @@ export function AssetSearch() {
               autoComplete="off"
             />
           </label>
-          <button type="submit" className="btn" data-testid="search-submit" disabled={loading}>찾기</button>
+          <button type="submit" className="btn" data-testid="search-submit" disabled={loading}><Ico icon={Search} />찾기</button>
         </form>
         <p className="muted small">식별값은 이 브라우저에서 해시로 바꿔 찾고, 식별값 자체는 서버로 보내지 않습니다.</p>
         <ErrorText text={error} testId="search-error" />
       </section>
 
-      <p className="notice" data-testid="list-notice">{LIST_NOTICE}</p>
+      <p className="notice" data-testid="list-notice"><Ico icon={InfoCircle} className="notice-icon" />{LIST_NOTICE}</p>
 
       <section className="panel" aria-label="자산 목록">
         <div className="spread">
@@ -188,9 +189,9 @@ export function AssetSearch() {
                 <tr key={r.asset} className="clickable" data-testid="asset-row" data-asset={r.asset} onClick={() => router.push(`/asset/${r.asset}`)}>
                   <td onClick={(e) => e.stopPropagation()}>
                     <Link href={`/asset/${r.asset}`} title={r.asset}><code>{shorten(r.asset)}</code></Link>{" "}
-                    <a className="addr-explorer" href={explorerAddress(r.asset)} target="_blank" rel="noreferrer">탐색기 ↗</a>
+                    <a className="addr-explorer" href={explorerAddress(r.asset)} target="_blank" rel="noreferrer"><ExplorerLabel /></a>
                     {r.duplicates > 0 && (
-                      <div><span className="badge badge-diamond" data-testid="asset-duplicate-mark" data-count={r.duplicates}><span aria-hidden>◆</span>같은 식별값의 다른 등록 {r.duplicates}건</span></div>
+                      <div><span className="badge badge-diamond tone-warning" data-testid="asset-duplicate-mark" data-count={r.duplicates}><Ico icon={Copy} className="badge-mark" />같은 식별값의 다른 등록 {r.duplicates}건</span></div>
                     )}
                     {r.intro && <div className="small" data-testid="asset-intro" title="보유자가 직접 적은 글이며 플랫폼이 확인한 내용이 아닙니다">소개: {r.intro}</div>}
                   </td>

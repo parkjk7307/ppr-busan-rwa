@@ -15,6 +15,7 @@ import {
 } from "@/lib/contact";
 import { ErrorText } from "./ServerDown";
 import { useWallet } from "./WalletProvider";
+import { Download, Ico, Send } from "./Icon";
 
 type KeyState =
   | { kind: "none" }
@@ -114,7 +115,7 @@ export function ContactRequestArea({ asset, holder, serverDown }: { asset: strin
         <p className="muted">서버에 연결할 수 없어 지금은 요청을 보낼 수 없습니다.</p>
       ) : !wallet ? (
         <>
-          <button type="button" className="btn" data-testid="contact-request-button" disabled>접촉 요청</button>
+          <button type="button" className="btn" data-testid="contact-request-button" disabled><Ico icon={Send} />접촉 요청</button>
           <p className="muted small">접촉을 요청하려면 지갑이 필요합니다. 위쪽의 "지갑 연결"을 누르세요.</p>
         </>
       ) : roles === null ? (
@@ -144,7 +145,7 @@ export function ContactRequestArea({ asset, holder, serverDown }: { asset: strin
               {key.kind === "created" && (
                 <>
                   <p className="small"><strong>암호화 열쇠의 사본을 내려받아야 요청을 보낼 수 있습니다.</strong> {KEY_BACKUP_NOTICE} 플랫폼은 이 열쇠를 복구하지 못합니다.</p>
-                  <button type="button" className="btn btn-ghost" onClick={backup} data-testid="contact-key-backup">열쇠 사본 내려받기</button>
+                  <button type="button" className="btn btn-ghost" onClick={backup} data-testid="contact-key-backup"><Ico icon={Download} />열쇠 사본 내려받기</button>
                 </>
               )}
               {key.kind === "backedUp" && (
@@ -154,7 +155,7 @@ export function ContactRequestArea({ asset, holder, serverDown }: { asset: strin
             </div>
           )}
           <div className="row">
-            <button type="button" className="btn" data-testid="contact-request-button" onClick={send} disabled={busy || !keyReady}>접촉 요청</button>
+            <button type="button" className="btn" data-testid="contact-request-button" onClick={send} disabled={busy || !keyReady}><Ico icon={Send} />접촉 요청</button>
             {busy && <span className="muted small">지갑 서명과 서버의 답을 기다리는 중…</span>}
           </div>
         </div>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { explorerAddress, explorerTx } from "@/lib/config";
 import { shorten } from "@/lib/format";
+import { Check, ExplorerLabel, Ico } from "./Icon";
 
 export function Addr({ value, kind = "address", explorer = true, testId, explorerTestId }: {
   value: string;
@@ -26,10 +27,10 @@ export function Addr({ value, kind = "address", explorer = true, testId, explore
       <button type="button" className="addr-copy" onClick={copy} title={`${value} (누르면 전체 복사)`}>
         <code>{shorten(value)}</code>
       </button>
-      {copied && <span className="addr-copied" role="status">복사함</span>}
+      {copied && <span className="addr-copied" role="status"><Ico icon={Check} />복사함</span>}
       {explorer && kind !== "hash" && (
         <a className="addr-explorer" href={href} target="_blank" rel="noreferrer" data-testid={explorerTestId} title="체인 탐색기에서 열기">
-          탐색기 ↗
+          <ExplorerLabel />
         </a>
       )}
     </span>

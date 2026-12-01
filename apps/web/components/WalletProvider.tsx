@@ -8,6 +8,7 @@ import type { Address } from "@solana/kit";
 import { WALLET_CHAIN } from "@/lib/config";
 import { TEST_WALLET_ENABLED, testWalletFromFile } from "@/lib/testWallet";
 import { detectRoles, type Roles, type WalletApi } from "@/lib/wallet";
+import { Ico, Logout, User, Wallet } from "./Icon";
 
 interface WalletCtx {
   wallet: WalletApi | null;
@@ -142,10 +143,10 @@ export function WalletConnect() {
     const roleText = roles === null ? (rolesError ? "역할 모름" : "역할 확인 중") : [roles.admin && "운영자", roles.holder && "보유자"].filter(Boolean).join(", ") || "열람자"; // 운영자도 보유자도 아닌 지갑은 열람자 (DECISIONS.md D-50)
     return (
       <div className="wallet" data-testid="wallet-status" data-address={wallet.address} data-kind={wallet.kind}>
-        <span className="wallet-name">{wallet.name}</span>
-        <code title={wallet.address}>{wallet.address.slice(0, 4)}…{wallet.address.slice(-4)}</code>
-        <span className="wallet-role" data-testid="wallet-role">{roleText}</span>
-        <button type="button" className="btn btn-small btn-ghost" data-testid="wallet-disconnect" onClick={disconnect}>연결 끊기</button>
+        <span className="wallet-name"><Ico icon={Wallet} />{wallet.name}</span>
+        <code className="wallet-addr" title={wallet.address}>{wallet.address.slice(0, 4)}…{wallet.address.slice(-4)}</code>
+        <span className="wallet-role" data-testid="wallet-role"><Ico icon={User} />{roleText}</span>
+        <button type="button" className="btn btn-small btn-ghost" data-testid="wallet-disconnect" onClick={disconnect}><Ico icon={Logout} />연결 끊기</button>
         {rolesError && <span className="alert-inline" role="alert">{rolesError}</span>}
       </div>
     );
@@ -153,7 +154,7 @@ export function WalletConnect() {
   return (
     <div className="wallet">
       <button type="button" className="btn btn-small" data-testid="wallet-connect" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        지갑 연결
+        <Ico icon={Wallet} />지갑 연결
       </button>
       {open && (
         <div className="wallet-menu" role="dialog" aria-label="지갑 고르기">

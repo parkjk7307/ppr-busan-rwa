@@ -24,6 +24,7 @@ import { PeriodStrip, StripLegend } from "@/components/PeriodStrip";
 import { ErrorText, ServerDown } from "@/components/ServerDown";
 import { FlagBadges, StatusBadge } from "@/components/Status";
 import { Time } from "@/components/Time";
+import { Copy, ExplorerLabel, Ico, Refresh } from "@/components/Icon";
 
 type Source = "server" | "chain";
 type Recalc = { state: "running" } | { state: "same" } | { state: "different"; diffs: string[] } | { state: "error"; text: string };
@@ -123,7 +124,7 @@ export function AssetDetail() {
             </div>
             <div className="recalc">
               <button type="button" className="btn" data-testid="recalc-button" onClick={runRecalc} disabled={recalc?.state === "running"}>
-                체인에서 다시 계산
+                <Ico icon={Refresh} />체인에서 다시 계산
               </button>
               <span className="muted small">이 브라우저가 체인을 직접 읽어 같은 계산 시각으로 다시 계산하고 화면의 값과 비교합니다</span>
               {recalc && (
@@ -201,12 +202,12 @@ function DuplicateBand({ result }: { result: JudgeResult }) {
   if (result.duplicates.length === 0) return null;
   return (
     <section className="dup-band" role="note" aria-label="중복 표시" data-testid="duplicate-band" data-count={result.duplicates.length}>
-      <strong><span aria-hidden>◆ </span>같은 식별값으로 등록된 자산이 {result.duplicates.length}건 더 있습니다</strong>
+      <strong><Ico icon={Copy} className="alert-icon" />같은 식별값으로 등록된 자산이 {result.duplicates.length}건 더 있습니다</strong>
       <ul className="small">
         {result.duplicates.map((d) => (
           <li key={d.asset} data-testid="duplicate-row" data-asset={d.asset}>
             <Link href={`/asset/${d.asset}`} title={d.asset}><code>{d.asset.slice(0, 4)}…{d.asset.slice(-4)}</code></Link>{" "}
-            <a className="addr-explorer" href={explorerAddress(d.asset)} target="_blank" rel="noreferrer">탐색기 ↗</a> · 등록 시각 <Time sec={d.registeredAt} />
+            <a className="addr-explorer" href={explorerAddress(d.asset)} target="_blank" rel="noreferrer"><ExplorerLabel /></a> · 등록 시각 <Time sec={d.registeredAt} />
           </li>
         ))}
       </ul>
@@ -261,7 +262,7 @@ function HistoryTable({ result }: { result: JudgeResult }) {
                     <>
                       <Link href={`/record/${p.record}`}>기록 상세</Link>{" · "}
                       <a href={sigs[p.record] ? explorerTx(sigs[p.record]) : explorerAddress(p.record)} target="_blank" rel="noreferrer" data-testid="history-explorer-link">
-                        탐색기 ↗
+                        <ExplorerLabel />
                       </a>
                     </>
                   )}

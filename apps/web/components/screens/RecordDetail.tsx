@@ -22,6 +22,7 @@ import { CertificateButton } from "@/components/Certificate";
 import { ErrorText, ServerDown } from "@/components/ServerDown";
 import { FlagBadges, StatusBadge } from "@/components/Status";
 import { Time } from "@/components/Time";
+import { CheckCircleSolid, CloseCircle, Ico } from "@/components/Icon";
 
 interface Detail {
   rec: ChainRecord;
@@ -268,7 +269,7 @@ function Verify({ record }: { record: ChainRecord }) {
           {result && (
             <div data-testid="verify-result" data-result={result.verdict}>
               <span className={`verdict ${result.verdict === "일치" ? "verdict-match" : "verdict-mismatch"}`}>
-                <span aria-hidden>{result.verdict === "일치" ? "■" : "▢"}</span>{result.verdict}
+                <Ico icon={result.verdict === "일치" ? CheckCircleSolid : CloseCircle} className="verdict-mark" />{result.verdict}
               </span>
               <p className="small muted">계산한 해시 <code title={result.computed}>{result.computed.slice(0, 4)}…{result.computed.slice(-4)}</code> · 파일 {result.fileName}</p>
             </div>

@@ -11,6 +11,7 @@ import { ERR } from "@/lib/messages";
 import { assertSignedBy, sendDirect, sendViaRelay } from "@/lib/tx";
 import type { WalletApi } from "@/lib/wallet";
 import { Time } from "./Time";
+import { CheckCircleSolid, CloseCircle, Hourglass, Ico } from "./Icon";
 
 export type TxStep = "idle" | "signing" | "sent" | "confirmed" | "error";
 export interface TxState {
@@ -105,10 +106,11 @@ export function TxProgress({ state }: { state: TxState }) {
         {STEPS.map((s, i) => {
           const failed = state.step === "error" && i === reached;
           const status = failed ? "failed" : i < reached || (i === reached && s.key === "confirmed") ? "done" : i === reached ? "now" : "todo";
-          const mark = status === "done" ? "●" : status === "now" ? "◐" : status === "failed" ? "✕" : "○";
+          // 단계의 모양: 끝남(채운 원 + 확인), 진행 중(모래시계), 멈춤(엑스), 아직(빈 원). 글자와 "(진행 중)", "(여기서 멈춤)"을 늘 함께 씀
+          const mark = status === "done" ? <Ico icon={CheckCircleSolid} /> : status === "now" ? <Ico icon={Hourglass} /> : status === "failed" ? <Ico icon={CloseCircle} /> : <span className="tx-dot" aria-hidden />;
           return (
             <li key={s.key} className={`tx-step tx-${status}`} data-step-key={s.key} data-state={status}>
-              <span aria-hidden>{mark}</span> {s.label}
+              <span className="tx-mark" aria-hidden>{mark}</span>{s.label}
               {status === "now" && <span className="muted"> (진행 중)</span>}
               {status === "failed" && <span> (여기서 멈춤)</span>}
             </li>

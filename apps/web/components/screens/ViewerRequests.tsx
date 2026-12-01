@@ -22,6 +22,7 @@ import { ErrorText, ServerDown } from "@/components/ServerDown";
 import { Time } from "@/components/Time";
 import { useWallet } from "@/components/WalletProvider";
 import { HandoffBadge, RequestStatusBadge } from "./HolderRequests";
+import { Download, Ico, Inbox, Refresh } from "@/components/Icon";
 
 export function ViewerRequests() {
   const { wallet } = useWallet();
@@ -53,7 +54,7 @@ export function ViewerRequests() {
       <h1>내 접촉 요청</h1>
       {serverDown && <ServerDown />}
       <p className="muted small">내가 보낸 접촉 요청과 상태입니다. 요청은 자산 상세의 "접촉 요청"에서 보냅니다. 목록을 받으려면 지갑 서명으로 본인 확인을 합니다.</p>
-      <div className="row"><button type="button" className="btn btn-small btn-ghost" onClick={reload} data-testid="requests-reload">목록 새로 읽기</button></div>
+      <div className="row"><button type="button" className="btn btn-small btn-ghost" onClick={reload} data-testid="requests-reload"><Ico icon={Refresh} />목록 새로 읽기</button></div>
       <ErrorText text={error} testId="request-error" />
       <section className="panel" aria-label="요청 목록">
         <h2>요청 목록</h2>
@@ -157,7 +158,7 @@ function Receive({ wallet, r, onDone }: { wallet: WalletApi; r: ContactRequest; 
   return (
     <div className="req-actions" data-testid="request-receive">
       {!got && (
-        <button type="button" className="btn btn-small" data-testid="request-handoff-receive" onClick={receive} disabled={busy}>전달함에서 받기</button>
+        <button type="button" className="btn btn-small" data-testid="request-handoff-receive" onClick={receive} disabled={busy}><Ico icon={Inbox} />전달함에서 받기</button>
       )}
       {needKey && (
         <label className="field small confirm-box">
@@ -174,7 +175,7 @@ function Receive({ wallet, r, onDone }: { wallet: WalletApi; r: ContactRequest; 
             {got.notified ? " 서버의 전달함은 비웠습니다." : " 서버에 받았음을 알리지 못했습니다(서버가 7일 뒤 지웁니다)."}
           </p>
           <div className="row">
-            <button type="button" className="btn btn-small" data-testid="request-bundle-download" onClick={() => downloadBytes(got.bytes, got.name)}>증빙 묶음 내려받기</button>
+            <button type="button" className="btn btn-small" data-testid="request-bundle-download" onClick={() => downloadBytes(got.bytes, got.name)}><Ico icon={Download} />증빙 묶음 내려받기</button>
             <span className="small"><strong>{BUNDLE_NOTICE}.</strong> 전달함은 비워져, 이 화면을 떠나면 다시 받을 수 없습니다.</span>
           </div>
           <ErrorText text={checkError} />

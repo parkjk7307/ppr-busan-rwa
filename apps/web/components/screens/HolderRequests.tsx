@@ -26,6 +26,7 @@ import { StatusBadge } from "@/components/Status";
 import { Time } from "@/components/Time";
 import { useWallet } from "@/components/WalletProvider";
 import type { WalletApi } from "@/lib/wallet";
+import { Check, Close, Ico, Refresh, Upload } from "@/components/Icon";
 
 /** 상태 표시: 색만으로 구분하지 않고 모양도 (4번 탭 3.2절) */
 export function RequestStatusBadge({ r }: { r: Pick<ContactRequest, "status"> }) {
@@ -71,7 +72,7 @@ export function HolderRequests() {
       <h1>접촉 요청함</h1>
       {serverDown && <ServerDown />}
       <p className="muted small">내 자산에 들어온 접촉 요청입니다. 메일 같은 별도 알림은 없으니 이 화면에서 확인하세요. 목록을 받으려면 지갑 서명으로 본인 확인을 합니다.</p>
-      <div className="row"><button type="button" className="btn btn-small btn-ghost" onClick={reload} data-testid="requests-reload">목록 새로 읽기</button></div>
+      <div className="row"><button type="button" className="btn btn-small btn-ghost" onClick={reload} data-testid="requests-reload"><Ico icon={Refresh} />목록 새로 읽기</button></div>
       <ErrorText text={error} testId="request-error" />
       <section className="panel" aria-label="요청 목록">
         <h2>요청 목록</h2>
@@ -142,14 +143,14 @@ function Decide({ wallet, r, onDone }: { wallet: WalletApi; r: ContactRequest; o
       <p className="small"><strong>{APPROVE_NOTICE}.</strong></p>
       {!confirming ? (
         <div className="row">
-          <button type="button" className="btn btn-small" data-testid="request-approve" disabled={busy} onClick={() => { setError(null); setConfirming(true); }}>승인</button>
-          <button type="button" className="btn btn-small btn-ghost" data-testid="request-reject" disabled={busy} onClick={() => decide(false)}>거절</button>
+          <button type="button" className="btn btn-small" data-testid="request-approve" disabled={busy} onClick={() => { setError(null); setConfirming(true); }}><Ico icon={Check} />승인</button>
+          <button type="button" className="btn btn-small btn-ghost" data-testid="request-reject" disabled={busy} onClick={() => decide(false)}><Ico icon={Close} />거절</button>
         </div>
       ) : (
         <div className="confirm-box" role="alertdialog" aria-label="승인 확인">
           <span className="small">{APPROVE_NOTICE}. 이 요청을 승인할까요?</span>
           <div className="row">
-            <button type="button" className="btn btn-small" data-testid="request-approve-confirm" disabled={busy} onClick={() => decide(true)}>확인하고 승인</button>
+            <button type="button" className="btn btn-small" data-testid="request-approve-confirm" disabled={busy} onClick={() => decide(true)}><Ico icon={Check} />확인하고 승인</button>
             <button type="button" className="btn btn-small btn-ghost" onClick={() => setConfirming(false)} disabled={busy}>그만두기</button>
           </div>
         </div>
@@ -236,7 +237,7 @@ function Handoff({ wallet, r, onDone }: { wallet: WalletApi; r: ContactRequest; 
     <div className="req-actions" data-testid="request-handoff">
       {(step.kind === "idle" || step.kind === "checking") && (
         <button type="button" className="btn btn-small" data-testid="request-handoff-start" onClick={start} disabled={step.kind === "checking"}>
-          {r.handoff?.state === "uploaded" ? "전달함에 다시 올리기 (앞의 것을 바꿈)" : "전달함에 올리기"}
+          <Ico icon={Upload} />{r.handoff?.state === "uploaded" ? "전달함에 다시 올리기 (앞의 것을 바꿈)" : "전달함에 올리기"}
         </button>
       )}
       {step.kind === "pick" && (
@@ -258,7 +259,7 @@ function Handoff({ wallet, r, onDone }: { wallet: WalletApi; r: ContactRequest; 
         <div className="confirm-box" role="alertdialog">
           <span className="small"><strong>{HANDOFF_NOTICE}.</strong> 파일: {step.name} ({formatBytes(step.bytes.length)}, {step.total}건)</span>
           <div className="row">
-            <button type="button" className="btn btn-small" data-testid="request-handoff-confirm" onClick={() => upload(step.bytes)}>확인하고 올리기</button>
+            <button type="button" className="btn btn-small" data-testid="request-handoff-confirm" onClick={() => upload(step.bytes)}><Ico icon={Upload} />확인하고 올리기</button>
             <button type="button" className="btn btn-small btn-ghost" onClick={() => setStep({ kind: "idle" })}>그만두기</button>
           </div>
         </div>

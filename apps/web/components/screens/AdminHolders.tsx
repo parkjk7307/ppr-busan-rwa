@@ -16,6 +16,7 @@ import { StatusBadge } from "@/components/Status";
 import { Time } from "@/components/Time";
 import { TxProgress, useTx } from "@/components/TxProgress";
 import { useWallet } from "@/components/WalletProvider";
+import { Ban, Ico } from "@/components/Icon";
 
 interface HolderRow { signer: Address; issuer: IssuerAccount; name: string | null }
 
@@ -142,7 +143,7 @@ export function AdminHolders() {
                             <option value="">사유 고르기</option>
                             {[1, 2, 3].map((k) => <option key={k} value={String(k)}>{REVOKE_REASON_LABEL[k]}</option>)}
                           </select>
-                          <button type="button" className="btn btn-small" data-testid="holder-revoke" disabled={rev.busy} onClick={() => void revoke(r.signer)}>해지하고 서명하기</button>
+                          <button type="button" className="btn btn-small btn-danger" data-testid="holder-revoke" disabled={rev.busy} onClick={() => void revoke(r.signer)}><Ico icon={Ban} />해지하고 서명하기</button>
                           {reasons[`err:${r.signer}`] && <span className="alert-inline" role="alert">{reasons[`err:${r.signer}`]}</span>}
                         </div>
                       )}
