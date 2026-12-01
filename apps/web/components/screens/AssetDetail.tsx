@@ -17,6 +17,7 @@ import { formatKst, formatPeriodSec, periodDays } from "@/lib/format";
 import { RULE_TEXT, say } from "@/lib/messages";
 import { diffJudge, pickJudge, sameJudge } from "@/lib/recalc";
 import { usePathAddress } from "@/lib/usePathAddress";
+import { useSeenChange } from "@/lib/useSeenChange";
 import { Addr } from "@/components/Addr";
 import { ContactRequestArea } from "@/components/ContactRequest";
 import { INTRO_DISCLAIMER } from "@/lib/contact";
@@ -128,7 +129,7 @@ export function AssetDetail() {
               </button>
               <span className="muted small">이 브라우저가 체인을 직접 읽어 같은 계산 시각으로 다시 계산하고 화면의 값과 비교합니다</span>
               {recalc && (
-                <div data-testid="recalc-result" data-result={recalc.state} aria-live="polite">
+                <div className="result-in" data-testid="recalc-result" data-result={recalc.state} aria-live="polite">
                   {recalc.state === "running" && <span className="muted">계산 중…</span>}
                   {recalc.state === "same" && <StatusBadge text="같음" shape="filled" value="same" />}
                   {recalc.state === "different" && (
@@ -153,7 +154,7 @@ export function AssetDetail() {
                   <dl className="kv small">
                     <dt>약속한 주기</dt><dd>{formatPeriodSec(it.periodSec)}</dd>
                     <dt>끝난 주기</dt><dd><span data-testid="summary-ended">{it.due}</span>개</dd>
-                    <dt>기록 수</dt><dd><span className="big" data-testid="summary-count">{it.records}</span>건</dd>
+                    <dt>기록 수</dt><dd><SummaryCount asset={result.asset} item={it.item} value={it.records} />건</dd>
                     <dt>최근 기록</dt><dd><Time sec={it.lastRecordAt} /></dd>
                   </dl>
                 </div>
@@ -164,7 +165,7 @@ export function AssetDetail() {
           <section className="panel" aria-label="주기 띠">
             <div className="spread"><h2>주기 띠</h2><StripLegend /></div>
             {result.items.map((it) => (
-              <PeriodStrip key={it.item} item={it.item} periods={byItem.get(it.item) ?? []} versions={asset?.versions}
+              <PeriodStrip key={it.item} item={it.item} periods={byItem.get(it.item) ?? []} versions={asset?.versions} motionKey={result.asset}
                 onEmpty={(p) => setEmptyMsg(`${ITEM_LABEL[p.item] ?? p.item} 주기 ${p.index}: 이 주기에는 기록이 없습니다${p.flags.includes("closed") ? " (닫힌 기록)" : ""}`)} />
             ))}
             {emptyMsg && <p className="alert alert-warn" role="status" data-testid="period-empty-msg">{emptyMsg}</p>}
@@ -195,6 +196,15 @@ export function AssetDetail() {
       )}
     </>
   );
+}
+
+/**
+ * 요약 카드의 기록 수. 이 탭에서 지난번에 본 값과 다르면 새 값이 아래에서 짧게 올라오며 나타난다(DESIGN.md 8절, 숫자를 세어 올리지 않음:
+ * 중간의 틀린 숫자를 보이지 않으려고). key로 새로 붙여 CSS 움직임을 한 번 돌릴 뿐, 글자는 처음부터 새 값이다.
+ */
+function SummaryCount({ asset, item, value }: { asset: string; item: number; value: number }) {
+  const changed = useSeenChange(`count:${asset}:${item}`, [String(value)]).size > 0;
+  return <span key={changed ? `n${value}` : "n"} className={`big${changed ? " num-changed" : ""}`} data-testid="summary-count">{value}</span>;
 }
 
 /** 중복 표시 (4번 탭 SCR-02, 3번 탭 JDG-04): 같은 식별값의 다른 등록이 있으면 머리 아래에 띠. 어느 쪽이 진짜인지는 판정하지 않음 */

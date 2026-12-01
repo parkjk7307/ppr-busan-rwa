@@ -202,7 +202,7 @@ export function HolderUpload() {
       <ErrorText text={error} testId="upload-error" />
 
       {correction && selected && (
-        <section className="panel" aria-label="정정할 기록" data-testid="correction-panel" data-record={correction.row.address}>
+        <section className="panel reveal" aria-label="정정할 기록" data-testid="correction-panel" data-record={correction.row.address}>
           <div className="step active">
             <h2>정정할 기록</h2>
             <p className="small">원래 기록은 지우지 않고 그대로 남습니다. 같은 자산·항목·약속 판·주기에 정정 순번만 1 올린 기록을 새로 올립니다. 화면은 정정 기록의 값을 보이고 "정정됨"을 붙입니다.</p>
@@ -359,7 +359,7 @@ export function HolderUpload() {
       </section>
 
       {result && (
-        <section className="panel" aria-label="결과" data-testid="upload-result" data-record={result.attestation} data-signature={result.signature ?? ""}>
+        <section className="panel result-in" aria-label="결과" data-testid="upload-result" data-record={result.attestation} data-signature={result.signature ?? ""}>
           <h2>결과</h2>
           <dl className="kv">
             <dt>기록 주소</dt><dd><Addr value={result.attestation} testId="upload-result-record" /> <Link href={`/record/${result.attestation}`}>기록 상세</Link></dd>

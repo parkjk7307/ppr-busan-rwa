@@ -2,6 +2,7 @@
 // 묶음 대조 결과 (4번 탭 SCR-09 결과 표·합계·다른 자산의 것·대조 확인서, 7-1번 탭 15.3절 ⑤, 15.4절).
 // SCR-09와 SCR-08(전달함에서 받은 묶음의 대조, 14.4절 ④)이 같이 쓴다.
 // "일치"의 뜻은 결과 표 위에 늘 보인다(4번 탭 SCR-09, CLAUDE.md 6절).
+// 움직임(DESIGN.md 8절): 합계와 결과 표의 상태 표시만 짧게 나타나고(result-in), 안내 문장은 움직이지 않아 결과와 같은 때에 보인다.
 import { useMemo } from "react";
 import Link from "next/link";
 import { ITEM_LABEL, type BundleEntryMeta } from "@ppr/core";
@@ -51,7 +52,7 @@ export function BundleResult({ asset, check }: { asset: string; check: BundleChe
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }} data-testid="bundle-result">
       <p className="disclaimer" data-testid="match-disclaimer">"일치"는 {MATCH_DISCLAIMER}.</p>
-      <section className="panel" aria-label="합계" data-testid="bundle-summary">
+      <section className="panel result-in" aria-label="합계" data-testid="bundle-summary">
         <h3>합계</h3>
         <div className="row">
           {VERDICTS.map((v) => (
@@ -62,7 +63,7 @@ export function BundleResult({ asset, check }: { asset: string; check: BundleChe
           {VERDICTS.map((v) => <li key={v}>{v}: {VERDICT_MEANING[v]}</li>)}
         </ul>
       </section>
-      <section className="panel" aria-label="결과 표">
+      <section className="panel result-in" aria-label="결과 표">
         <h3>결과 표 (기록마다 한 줄)</h3>
         {compare.rows.length === 0 ? <p className="muted">이 자산에는 체인에 올라간 기록이 없습니다.</p> : (
           <table className="list">

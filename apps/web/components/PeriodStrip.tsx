@@ -8,6 +8,7 @@ import type { PeriodRow } from "@ppr/judge";
 import { ITEM_LABEL, type Commitment } from "@ppr/core";
 import { formatKst, formatPeriodSec } from "@/lib/format";
 import { FLAG_TEXT } from "@/lib/messages";
+import { useSeenChange } from "@/lib/useSeenChange";
 
 export const RECORDED = "기록됨";
 export const NOT_RECORDED = "기록 없음";
@@ -20,8 +21,13 @@ function versionLabel(v: number, item: number, versions?: Commitment[]): string 
   return `약속 ${v + 1}판 (${formatKst(c.startsAt)}부터${c.endsAt ? ` ${formatKst(c.endsAt)}까지` : ", 지금 약속"}${sec ? `, 주기 ${formatPeriodSec(sec)}` : ""})`;
 }
 
-export function PeriodStrip({ item, periods, onEmpty, versions }: { item: number; periods: PeriodRow[]; onEmpty: (p: PeriodRow) => void; versions?: Commitment[] }) {
+/**
+ * motionKey: 움직임(DESIGN.md 8절)에만 쓰는 자산 주소. 이 탭에서 지난번에 본 띠와 비교해 "기록 없음 → 기록됨"으로 바뀌었거나
+ * 새로 채워진 채로 나타난 칸에만 짧은 채움 움직임(cell-new)을 붙인다. 글자, 상태, 칸의 순서는 그대로다.
+ */
+export function PeriodStrip({ item, periods, onEmpty, versions, motionKey }: { item: number; periods: PeriodRow[]; onEmpty: (p: PeriodRow) => void; versions?: Commitment[]; motionKey?: string }) {
   const filled = periods.filter((p) => p.record).length;
+  const newlyFilled = useSeenChange(motionKey ? `strip:${motionKey}:${item}` : undefined, periods.filter((p) => p.record).map((p) => `${p.version}:${p.index}`));
   const shownVersions = [...new Set(periods.map((p) => p.version))];
   return (
     <div className="strip" data-testid="period-strip" data-item={item}>
@@ -36,7 +42,7 @@ export function PeriodStrip({ item, periods, onEmpty, versions }: { item: number
           const label = `${shownVersions.length > 1 ? `약속 ${p.version + 1}판 ` : ""}주기 ${p.index} (${formatKst(p.endsAt)}에 끝남): ${status}${flags ? `, ${flags}` : ""}`;
           const versionBreak = shownVersions.length > 1 && (i === 0 || periods[i - 1].version !== p.version);
           const common = {
-            className: `cell ${p.record ? "cell-filled" : "cell-outline"}`,
+            className: `cell ${p.record ? "cell-filled" : "cell-outline"}${p.record && newlyFilled.has(`${p.version}:${p.index}`) ? " cell-new" : ""}`,
             "data-testid": "period-cell",
             "data-item": p.item,
             "data-version": p.version,

@@ -1,6 +1,7 @@
 "use client";
 // 7-1번 탭 9.2절 components/TxProgress: 체인에 쓰는 동작의 세 단계 "서명 기다림, 전송함, 확정됨" (4번 탭 3.5절).
 // 확정까지 화면을 잠그지 않는다: 창을 덮지 않고, 그 동작의 단추만 겹쳐 누르지 못하게 한다.
+// 단계가 바뀔 때의 움직임(잇는 선이 차오름, 완료 표시가 톡 튐)은 CSS만으로 한다(globals.css, DESIGN.md 8절). 상태 바뀜을 기다리게 하지 않는다.
 import { useCallback, useRef, useState } from "react";
 import type { Address } from "@solana/kit";
 import { Addr } from "./Addr";

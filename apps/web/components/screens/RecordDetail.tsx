@@ -268,7 +268,8 @@ function Verify({ record }: { record: ChainRecord }) {
         <div aria-live="polite">
           {result && (
             <div data-testid="verify-result" data-result={result.verdict}>
-              <span className={`verdict ${result.verdict === "일치" ? "verdict-match" : "verdict-mismatch"}`}>
+              {/* key: 새 결과마다 나타나는 움직임(DESIGN.md 8절)을 한 번 돌림. 안내 문장은 움직이지 않고 늘 그 자리에 있음 */}
+              <span key={result.computed} className={`verdict ${result.verdict === "일치" ? "verdict-match" : "verdict-mismatch"}`}>
                 <Ico icon={result.verdict === "일치" ? CheckCircleSolid : CloseCircle} className="verdict-mark" />{result.verdict}
               </span>
               <p className="small muted">계산한 해시 <code title={result.computed}>{result.computed.slice(0, 4)}…{result.computed.slice(-4)}</code> · 파일 {result.fileName}</p>

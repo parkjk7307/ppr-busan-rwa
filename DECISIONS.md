@@ -85,6 +85,9 @@
 | D-78 | 한글 글꼴 Pretendard 1.3.9(OFL-1.1)를 npm 꾸러미에서 정적 빌드에 함께 실음(바깥 CDN 없음) | 정적 배포(REQ-N-05)에서도 같은 글꼴로 보이게 | apps/web/app/layout.tsx | 정함 |
 | D-79 | 대조 확인서 인쇄 표의 칸은 `word-break: keep-all; overflow-wrap: anywhere`(한글 낱말은 붙여 두고 긴 주소·해시만 끊음) | 예전 `break-all`이 "가동"을 "가/동"으로 쪼갬 | apps/web/app/globals.css | 정함 |
 | D-80 | 시연 시험(demo.spec.ts)이 화면을 내릴 때 "보일 만큼만"(scrollIntoViewIfNeeded) 대신 보여 줄 부분을 화면 가운데로 내림(`center`). 검사 내용은 바꾸지 않음 | 영상에서 화면 아래에 고정된 모의 띠가 바로 아래 내용(입금 주기 띠)을 덮음(사용자 지적) | apps/web/e2e/demo.spec.ts | 정함 |
+| D-81 | 화면 움직임: DesignBookmark "Motion"의 Step progress·Loading to success·Stat card·Expand card·Segmented control/Tab pill을 우리 CSS로 다시 만듦(바깥 꾸러미·복사한 코드 없음). 토큰 --dur-1 150ms, --dur-2 200ms, --dur-3 280ms, --dur-breathe 1.6s, --ease-out, --ease-pop(400ms 넘는 값 없음). 거래 진행은 잇는 선이 차오르고 끝남 표시가 톡 튐(진행 중 모래시계만 숨쉬는 유일한 되풀이). 대조·묶음 대조·다시 계산·올리기 결과는 짧게 나타나고, 안내 문장·오류 문구·모의 띠·인쇄는 움직이지 않음. 요약 카드 기록 수는 바뀌었을 때만 새 값이 올라옴(세어 올리지 않음). 주기 띠는 "기록 없음→기록됨"이 된 칸만 채움 움직임. 펼침 영역은 높이·투명도로 나타남. 메뉴는 고른 표시(바탕·테두리·아래 2px 선)가 부드럽게 바뀜. prefers-reduced-motion과 인쇄에서는 모두 끔 | 사용자 요청(애니메이션). 4번 탭 3.5절 "화면을 잠그지 않음", CLAUDE.md 6절. 글자·순서·이름표 그대로 | apps/web/app/globals.css, DESIGN.md 8절, components/* | 사람 확인 필요 |
+| D-82 | "지난번에 본 값"(채운 주기 번호, 기록 수)을 그 브라우저 탭의 sessionStorage에만 적고 서버로 보내지 않음. 처음 보는 자산이면 움직이지 않고, 저장이 막히면 움직임만 빠짐 | 화면이 열린 채로는 기록 수와 띠가 바뀌지 않아, 새로 열 때 바뀐 칸만 움직이게 할 다른 방법이 없음 | apps/web/lib/useSeenChange.ts, PeriodStrip.tsx, AssetDetail.tsx | 사람 확인 필요 |
+| D-83 | 거래 진행 단계 글자 뒤의 "(진행 중)", "(여기서 멈춤)" 앞에 0.3em 간격(글자는 그대로) | inline-flex 안에서 앞 공백이 접혀 "전송함(진행 중)"처럼 붙어 보임 | apps/web/app/globals.css | 정함 |
 | D-10 | W0를 먼저 시험용 체인(개발망의 증명 규격 프로그램을 복제)에서 돌렸다. 개발망 결과는 SOL을 받은 뒤 다시 돌려 확정한다 | 개발망의 명령줄 SOL 지급이 닫혀 있음("The RPC faucet is closed on this cluster"). 웹 지급처(faucet.solana.com)는 사람이 받아야 함 | W0-결과.md | 개발망에서 확정함 (2026-12-01) |
 
 ## 쓴 도구의 버전 (CLAUDE.md 7절, 7-1번 탭 13.3절)

@@ -47,7 +47,7 @@ export function CommitmentChange({ wallet, asset, account, onDone }: { wallet: W
   };
 
   return (
-    <div className="panel" aria-label="약속 변경" data-testid="commit-change-panel" data-asset={asset} style={{ marginTop: 12 }}>
+    <div className="panel reveal" aria-label="약속 변경" data-testid="commit-change-panel" data-asset={asset} style={{ marginTop: 12 }}>
       <h3>약속 변경 <span className="muted small"><code>{asset.slice(0, 4)}…{asset.slice(-4)}</code></span></h3>
       <table className="list small">
         <thead><tr><th>약속</th><th>적용 시작</th><th>끝</th><th>항목과 주기</th></tr></thead>
@@ -143,7 +143,7 @@ export function IntroEdit({ wallet, asset }: { wallet: WalletApi; asset: Address
   };
 
   return (
-    <div className="panel" aria-label="소개 고치기" data-testid="intro-edit-panel" data-asset={asset} style={{ marginTop: 12 }}>
+    <div className="panel reveal" aria-label="소개 고치기" data-testid="intro-edit-panel" data-asset={asset} style={{ marginTop: 12 }}>
       <h3>소개 고치기 <span className="muted small"><code>{asset.slice(0, 4)}…{asset.slice(-4)}</code></span></h3>
       <p className="muted small">
         소개는 체인에 올라가지 않고 서버에만 저장됩니다. 공개로 두면 자산 목록(첫 줄)과 자산 상세에 보이고, 열람자에게는
