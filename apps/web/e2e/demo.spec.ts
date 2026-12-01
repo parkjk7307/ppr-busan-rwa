@@ -29,6 +29,12 @@ import { DEMO_ASSETS, E2E_FIXTURE_AMOUNTS } from "../../../scripts/lib/demo-data
 import { common, connect, downloadBytes, keyAddress, open, relayCall, relayToken } from "./helpers";
 import { scene } from "./terminal-log";
 
+/** 영상에서 보여 줄 부분을 화면 가운데로 내림. "보일 만큼만" 내리면 화면 아래에 고정된 모의 띠 뒤에 바로 아래 내용이 가려짐 (DECISIONS.md D-80) */
+async function center(target: import("@playwright/test").Locator): Promise<void> {
+  await target.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+  await target.page().waitForTimeout(150);
+}
+
 test.describe.configure({ mode: "serial" });
 
 const ROOT = process.env.E2E_ROOT ?? join(import.meta.dirname, "..", "..", "..");
@@ -286,7 +292,7 @@ test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", 
     const n0 = await itemNumbers(page, ITEM_OPERATION);
     expectConsistent(n0);
     await check(page);
-    await page.locator(`[data-testid="period-strip"][data-item="${ITEM_OPERATION}"]`).scrollIntoViewIfNeeded();
+    await center(page.locator(`[data-testid="period-strip"][data-item="${ITEM_OPERATION}"]`));
     await caption(page, `1-2 가동: 끝난 주기 ${n0.ended}개 = 띠의 칸 ${n0.cells}칸, 기록 ${n0.count}건 = 채운 칸 ${n0.filled}칸`, [], 3000);
 
     // 1-3 demo:upload를 한 주기 돌린 뒤 다시 읽음: 가동의 채운 칸 +1, 기록 수 +1
@@ -304,7 +310,7 @@ test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", 
     expectConsistent(n1);
     await expect(page.locator(`[data-testid="period-strip"][data-item="${ITEM_OPERATION}"] [data-testid="period-cell"][data-period="${st.op13.period}"]`)).toHaveAttribute("data-status", "기록됨");
     await check(page);
-    await page.locator(`[data-testid="period-strip"][data-item="${ITEM_OPERATION}"]`).scrollIntoViewIfNeeded();
+    await center(page.locator(`[data-testid="period-strip"][data-item="${ITEM_OPERATION}"]`));
     await caption(page, `1-3 가동 주기 ${st.op13.period}의 칸이 채워짐: 기록 ${n0.count} → ${n1.count}건`, [], 3000);
     const pay0 = await itemNumbers(page, ITEM_PAYMENT);
 
@@ -326,7 +332,7 @@ test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", 
     await expect(page.getByTestId("upload-sign")).toBeDisabled();
     await expect(page.getByTestId("confirm-values")).toHaveCount(0);
     await check(page);
-    await page.getByTestId("bundle-step").scrollIntoViewIfNeeded();
+    await center(page.getByTestId("bundle-step"));
     await caption(page, "1-4 원본 deposit.csv를 넣음 → 브라우저가 소금을 만들고 지문(해시)을 계산", ["증빙 묶음(원본+소금)을 내려받아야 서명으로 넘어감 (정의서대로: 서명 전에 내려받음)"], 3200);
     const dl = await downloadBytes(page, () => page.getByTestId("bundle-download").click());
     const bundle = parseBundle(new Uint8Array(dl.bytes));
@@ -355,7 +361,7 @@ test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", 
     await expect(cv).toContainText(FEE_PAYER);
     await expect(page.getByTestId("upload-sign")).toBeEnabled();
     await check(page);
-    await cv.scrollIntoViewIfNeeded();
+    await center(cv);
     await caption(page, "1-4 확인 단계: 체인에 올라갈 값 전체 (원본 해시, 고유 번호, 기록 주소, 서명자, 수수료 납부자)", ["원본·금액은 체인에 가지 않고 해시만 감"], 3500);
 
     // 1-5 서명: "서명 기다림, 전송함, 확정됨"이 차례로, 결과에 기록 주소와 거래 번호
@@ -385,7 +391,7 @@ test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", 
     expect(signers[0], "수수료 납부자 = 서버").toBe(FEE_PAYER);
     expect(signers).toContain(await keyAddress("holder-1"));
     await check(page);
-    await page.getByTestId("upload-result").scrollIntoViewIfNeeded();
+    await center(page.getByTestId("upload-result"));
     await caption(page, "1-5 서명 기다림 → 전송함 → 확정됨. 결과에 기록 주소와 거래 번호", [`체인의 거래: 수수료 납부자 ${FEE_PAYER.slice(0, 4)}…${FEE_PAYER.slice(-4)}(서버), 서명자에 holder-1`], 3500);
 
     {
@@ -405,7 +411,7 @@ test("E2E-01 장면 1. 쌓인다 (TC-QRY-01, TC-QRY-02, TC-REC-01, TC-REC-04)", 
     await expect(hist).toBeVisible();
     await expect(hist.getByTestId("history-explorer-link")).toHaveAttribute("href", new RegExp(`/tx/${st.sig15}`));
     await check(page);
-    await page.locator(`[data-testid="summary-card"][data-item="${ITEM_PAYMENT}"]`).scrollIntoViewIfNeeded();
+    await center(page.locator(`[data-testid="summary-card"][data-item="${ITEM_PAYMENT}"]`));
     await caption(page, `1-6 입금 기록 ${pay0.count} → ${pay1.count}건`, [], 3000);
     // 6번 탭 3.3절: 거래 번호를 결과에 적을 수 있게 출력
     console.log(`[E2E-01] 자산 ${A} · 1-3 가동 주기 ${st.op13.period} 기록 ${st.op13.record} 거래 ${st.op13.signature} · 1-5 입금 주기 ${st.payPeriod} 기록 ${st.rec15} 거래 ${st.sig15}`);
@@ -480,7 +486,7 @@ test("E2E-02 장면 2. 한 주기에 한 건 (TC-REC-02, TC-REC-03, TC-JDG-02)",
     await expect(row).toHaveAttribute("data-rule", "RULE-04");
     expect(await page.locator('[data-testid="out-of-rule"][data-rule="RULE-04"]').count()).toBe(rule04Before + 1);
     await check(page);
-    await row.scrollIntoViewIfNeeded();
+    await center(row);
     // TC-QRY-02: 유효한 기록과 규칙 밖 기록이 섞인 이 자산에서 기록 이력이 요약과 맞고, 기록마다 탐색기 링크가 그 기록을 만든 거래로 감
     for (const item of [ITEM_OPERATION, ITEM_PAYMENT]) {
       const n = await itemNumbers(page, item);
@@ -531,7 +537,7 @@ test("E2E-05 장면 5. 찾아서 접촉한다 (TC-CON-01)", async ({ browser }) 
     // 5-2 메모를 적고 보냄. "원본을 전달함으로 받기"는 고르지 않음
     await viewer.getByTestId("contact-request-memo").fill(memo);
     await expect(viewer.getByTestId("contact-request-handoff")).not.toBeChecked();
-    await viewer.getByTestId("contact-request-memo").scrollIntoViewIfNeeded();
+    await center(viewer.getByTestId("contact-request-memo"));
     await caption(viewer, "5-2 메모를 적고 접촉 요청 (전달함으로 받기는 고르지 않음)", [], 2500);
     await viewer.getByTestId("contact-request-button").click();
     await expect(viewer.getByTestId("contact-request-sent")).toContainText("요청을 보냈습니다");
@@ -612,7 +618,7 @@ test("E2E-03 장면 3. 고칠 수 없다 (TC-VFY-01, TC-VFY-02)", async ({ brows
     await expect(page.getByTestId("verify-result")).toHaveAttribute("data-result", "일치");
     await expect(page.getByTestId("match-disclaimer")).toHaveText("이 파일이 기록 당시의 그 파일이라는 뜻이고, 파일의 내용이 사실이라는 뜻은 아닙니다");
     await check(page);
-    await page.getByTestId("verify-result").scrollIntoViewIfNeeded();
+    await center(page.getByTestId("verify-result"));
     await caption(page, "3-1 \"일치\" (옆에 \"내용이 사실이라는 뜻은 아님\" 문장이 늘 함께 보임)", [], 3000);
     // 3-2 숫자 하나를 고친 deposit-edited.csv, 같은 소금
     await page.getByTestId("verify-file").setInputFiles(DEPOSIT_EDITED);
@@ -668,7 +674,7 @@ test("E2E-04 장면 4. 저희를 믿지 않아도 된다 (TC-JDG-10, TC-VFY-03, 
     // 4-4 탐색기 링크 (열지는 않음): 그 기록의 거래 번호가 들어 있음
     const href = await page.getByTestId("explorer-link").getAttribute("href");
     expect(href).toContain(`/tx/${st.sig15}`);
-    await page.getByTestId("explorer-link").scrollIntoViewIfNeeded();
+    await center(page.getByTestId("explorer-link"));
     await caption(page, "4-3 서버가 꺼진 채 기록 주소로 바로 들어가 대조 → \"일치\"", [`4-4 탐색기 링크에 이 기록의 거래 번호 ${st.sig15!.slice(0, 4)}…${st.sig15!.slice(-4)} (시험에서는 열지 않음)`], 3500);
     // 4-5 서버를 다시 켜고 audit:chain: 회사 이름, 식별값, 금액이 하나도 없음
     await caption(page, "4-5 서버를 다시 켜고 터미널: audit:chain (체인 계정 전부에서 회사 이름·식별값·금액을 찾음)", [], 0);

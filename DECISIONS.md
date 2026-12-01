@@ -84,6 +84,7 @@
 | D-77 | DesignBookmark.com에 올라 있는 Neat Icons의 무료 아이콘(201개)을 npm `@neaticons/react` 2.1.0으로 씀. SVG 파일은 저장소에 넣지 않음. 상태 = 아이콘 + 글자 + 모양이고 아이콘은 aria-hidden으로 글자를 대신하지 않음. 상태→아이콘 짝은 Icon.tsx의 STATUS_ICON 한곳(기록됨·유효·같음 Check, 기록 없음·원본 없음 Minus, 정정됨 Edit, 규칙 밖 Ban, 해지된 보유자 AlertCircle, 유출 분쟁 AlertTriangle, 닫힌 기록 Lock, 일치 CheckCircle, 불일치 CloseCircle, 원본 못 받음 Inbox 등). 판단으로 읽힐 아이콘(Verified, Shield, Award, Star)은 쓰지 않음. 덧붙는 표시의 모양을 ◆에서 겹줄 테두리로 바꿈(◆ 자리에 아이콘이 들어가 겹쳐 보여서) | 사용자 요청(DesignBookmark 자료 쓰기). 라이선스: "The free icons are free for personal and commercial projects ... Don't resell or redistribute them as an icon set." — 저장소에 SVG를 넣는 것은 재배포로 볼 여지가 있어 꾸러미에 기댐. DEC-05(등급·인증 표시 금지) | apps/web/components/Icon.tsx, DESIGN.md 6절 | 사람 확인 필요 |
 | D-78 | 한글 글꼴 Pretendard 1.3.9(OFL-1.1)를 npm 꾸러미에서 정적 빌드에 함께 실음(바깥 CDN 없음) | 정적 배포(REQ-N-05)에서도 같은 글꼴로 보이게 | apps/web/app/layout.tsx | 정함 |
 | D-79 | 대조 확인서 인쇄 표의 칸은 `word-break: keep-all; overflow-wrap: anywhere`(한글 낱말은 붙여 두고 긴 주소·해시만 끊음) | 예전 `break-all`이 "가동"을 "가/동"으로 쪼갬 | apps/web/app/globals.css | 정함 |
+| D-80 | 시연 시험(demo.spec.ts)이 화면을 내릴 때 "보일 만큼만"(scrollIntoViewIfNeeded) 대신 보여 줄 부분을 화면 가운데로 내림(`center`). 검사 내용은 바꾸지 않음 | 영상에서 화면 아래에 고정된 모의 띠가 바로 아래 내용(입금 주기 띠)을 덮음(사용자 지적) | apps/web/e2e/demo.spec.ts | 정함 |
 | D-10 | W0를 먼저 시험용 체인(개발망의 증명 규격 프로그램을 복제)에서 돌렸다. 개발망 결과는 SOL을 받은 뒤 다시 돌려 확정한다 | 개발망의 명령줄 SOL 지급이 닫혀 있음("The RPC faucet is closed on this cluster"). 웹 지급처(faucet.solana.com)는 사람이 받아야 함 | W0-결과.md | 개발망에서 확정함 (2026-12-01) |
 
 ## 쓴 도구의 버전 (CLAUDE.md 7절, 7-1번 탭 13.3절)
