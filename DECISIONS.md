@@ -19,7 +19,8 @@
 | D-12 | 등록부 프로그램의 명령 만들기(5개)와 계정 해석(설정·서명자 정보·자산)을 `packages/core/src/registry.ts`에 둔다 | 7-1번 탭 2.1절에 이 일을 맡는 파일이 없음. 화면(lib/tx.ts)·서버·스크립트·시험이 같은 함수를 써야 함(7번 탭 3.2절). Anchor의 TS 도구는 @solana/kit과 맞지 않아 쓰지 않고, 구분값은 IDL과 대조해 같음을 확인함 | packages/core/src/registry.ts | 정함 |
 | D-13 | 체인 통합 시험은 Solana 기본 시험용 체인으로 돌린다: `anchor test --validator legacy` | Anchor 1.x의 기본 시험용 체인은 surfpool인데, 6번 탭 3.1절은 "증명 규격을 개발망에서 복제해 올린 시험용 체인"이고 Anchor.toml의 복제 설정은 Solana 기본 시험용 체인에서 동작함. 이 클라우드 환경은 IPv6가 없어 Anchor의 포트 검사가 늘 "사용 중"으로 나오므로, 여기서는 시험용 체인을 직접 띄우고 `pnpm exec vitest run --config tests/vitest.config.ts`로 같은 시험을 돌림 | Anchor.toml, tests/vitest.config.ts | 정함 |
 | D-14 | W1의 체인 시험에 7-1번 탭 4.2절의 거부 조건(6001~6008)을 확인하는 줄을 더함 | 4.2절이 오류 번호와 뜻을 정했는데 6번 탭에 이를 확인하는 케이스가 없음(점검 보고서 A-28). 새 기능이 아니라 정해진 동작의 확인이라 더함. TC 번호는 붙이지 않음 | tests/issuer.ts, tests/asset.ts | 정함 |
-| D-10 | W0를 먼저 시험용 체인(개발망의 증명 규격 프로그램을 복제)에서 돌렸다. 개발망 결과는 SOL을 받은 뒤 다시 돌려 확정한다 | 개발망의 명령줄 SOL 지급이 닫혀 있음("The RPC faucet is closed on this cluster"). 웹 지급처(faucet.solana.com)는 사람이 받아야 함 | W0-결과.md | 개발망 확인 대기 |
+| D-15 | 프로그램을 개발망에 올릴 때 `solana program deploy --use-rpc`를 쓴다 | 이 클라우드 환경은 HTTPS 프록시만 나갈 수 있어 기본 방식(검증 노드로 직접 QUIC 전송)이 "Max retries exceeded"로 실패함. 실패하며 남은 임시 계정은 닫아 SOL을 돌려받음 | 7번 탭 부록 A의 배포 단계 | 정함 |
+| D-10 | W0를 먼저 시험용 체인(개발망의 증명 규격 프로그램을 복제)에서 돌렸다. 개발망 결과는 SOL을 받은 뒤 다시 돌려 확정한다 | 개발망의 명령줄 SOL 지급이 닫혀 있음("The RPC faucet is closed on this cluster"). 웹 지급처(faucet.solana.com)는 사람이 받아야 함 | W0-결과.md | 개발망에서 확정함 (2026-12-01) |
 
 ## 쓴 도구의 버전 (CLAUDE.md 7절, 7-1번 탭 13.3절)
 
@@ -39,3 +40,12 @@
 | vitest | 5.1.2 |
 | Anchor (anchor-cli, anchor-lang) | 1.2.2 (2.0은 시험판이라 쓰지 않음) |
 | Solana 빌드 도구 (platform-tools) | v1.57 (자동 설치가 GitHub 응답을 읽지 못해 릴리스 파일을 직접 받아 `~/.cache/solana/v1.57`에 풂) |
+
+## 개발망에 올린 것
+
+| 무엇 | 주소 | 날짜 |
+|---|---|---|
+| 등록부 프로그램 | `6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku` (권한자: admin `2CNjhV8m7qvsVrEVKb217QTokK4jdLaGBJGrx8aCareP`) | 2026-12-01 |
+| W0 시험용 발급 권한과 양식 | `DzNV7yvMsizGTGzTfdiFVikbnMvcHWPn7up11HrkLDEg`, `r4PsvnJHm2VpKemET9RpSNxoLHJBcLS5NssoeAMfVZZ` (D-07, 서비스용 아님) | 2026-12-01 |
+
+프로그램의 열쇠 파일(`target/deploy/registry-keypair.json`, 사본 `keys/registry-program.json`)은 저장소에 올리지 않습니다. 이 열쇠를 잃으면 프로그램 주소를 새로 만들어야 하고, 개발망의 프로그램을 고쳐 올리는 데는 권한자(admin) 열쇠가 필요합니다.
