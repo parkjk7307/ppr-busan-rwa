@@ -191,7 +191,8 @@ export interface LoadOptions {
   /** 설정 계정을 이미 읽었으면 넘김. 없으면 읽음 */
   config?: ConfigAccount;
   /**
-   * 기록이 없는 끝난 주기마다 기록 주소를 계산해 이력을 조회할지 (7-1번 탭 6.5절). 기본 true.
+   * 기록이 없는 끝난 주기마다(그리고 원래 기록이 빠지고 정정만 남은 주기의 빠진 순번마다) 기록 주소를 계산해 이력을 조회할지
+   * (7-1번 탭 6.5절, closed.ts closedProbes). 기본 true.
    * 주기마다 조회가 하나씩 들어 느리므로 목록 화면은 false로 부를 수 있다. false여도 지금 있는 기록의 "닫고 다시 올림"은 찾는다.
    */
   closed?: boolean;
@@ -219,7 +220,7 @@ export async function loadJudgeInput(rpc: JudgeRpc, opts: LoadOptions): Promise<
   const issuers = await loadIssuers(rpc, opts.programId, [asset.holder as Address, ...records.map((r) => r.signer as Address)]);
   const duplicates = await loadDuplicates(rpc, opts.programId, asset.idHash);
 
-  // 7-1번 탭 6.5절: 유효한 기록이 없는 끝난 주기마다 보유자의 기록 주소를 계산해 이력을 읽음 (D-11)
+  // 7-1번 탭 6.5절: 유효한 기록이 없는 끝난 주기마다, 그리고 남은 정정보다 작은 순번마다 보유자의 기록 주소를 계산해 이력을 읽음 (D-11)
   if (opts.closed !== false) {
     const assetBytes = Uint8Array.from(addrEnc.encode(opts.asset));
     const holderBytes = Uint8Array.from(addrEnc.encode(asset.holder as Address));
