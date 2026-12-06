@@ -26,7 +26,7 @@ export function Header() {
   return (
     <header className="top">
       <div className="top-inner">
-        <Link href="/" className="brand"><span className="brand-mark" aria-hidden><Ico icon={LinkIcon} /></span>실적증명 플랫폼</Link>
+        <Link href="/" className="brand"><span className="brand-mark" aria-hidden><Ico icon={LinkIcon} /></span>자산이력 플랫폼</Link>
         <nav className="menu" data-testid="role-menu" aria-label="메뉴">
           {visible.map((m) => {
             const active = m.href === "/" ? path === "/" : path?.startsWith(m.href);
