@@ -1,0 +1,301 @@
+/*
+ * 2판 M2(ADR-0008 캔버스 Receive·Verify): 받은 꾸러미와 공개 대조.
+ * - 색은 토큰만. 결과는 색만이 아니라 글자 + 모양(＝ 채운 원 / ≠ 테두리 원, ui.css .eq)으로.
+ * - 넓은 본문은 market.css(.shell-main:has(> .market-page))를 그대로 씀. 기다림 표시는 움직이지 않는 점선 원(첫 화면 움직임 없음).
+ */
+
+.ck-page {
+  gap: 20px;
+}
+
+.ck-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  text-decoration: none;
+}
+
+.ck-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ck-head p {
+  margin: 0;
+}
+
+.ck-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ck-h1 {
+  margin: 0;
+  font-size: var(--t-hero);
+  font-weight: var(--w-display);
+  letter-spacing: var(--track-hero);
+  overflow-wrap: anywhere;
+}
+
+.ck-h2 {
+  margin: 0;
+  font-size: var(--t-h3);
+  font-weight: var(--w-display);
+}
+
+.ck-h3 {
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: var(--w-display);
+}
+
+.ck-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px 24px;
+  border-color: var(--ink);
+}
+
+.ck-note {
+  padding: 20px 24px;
+}
+
+.ck-wait-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: var(--t-h3);
+  font-weight: var(--w-display);
+}
+
+.ck-wait {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px dashed var(--ink-2);
+  border-radius: 50%;
+}
+
+.ck-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ck-progress progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--brand);
+}
+
+.ck-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ck-summary p {
+  margin: 0;
+}
+
+.ck-summary-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: var(--t-h3);
+  font-weight: var(--w-display);
+  letter-spacing: var(--track-h3);
+}
+
+.ck-caveat {
+  margin: 0;
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+}
+
+.ck-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 4px;
+}
+
+.ck-acts p {
+  margin: 0;
+}
+
+.ck-key {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ck-key p {
+  margin: 0;
+}
+
+.ck-cols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.ck-list {
+  display: flex;
+  flex: 999 1 620px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 22px 14px;
+}
+
+.ck-list p {
+  margin: 0;
+}
+
+.ck-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.ck-legend {
+  display: flex;
+  gap: 12px;
+}
+
+.ck-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ck-legend .eq,
+.ck-row-help .eq {
+  width: 20px;
+  height: 20px;
+}
+
+.ck-legend .eq-glyph {
+  width: 12px;
+  height: 12px;
+}
+
+.ck-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ck-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ck-row:first-child {
+  border-top: 0;
+}
+
+.ck-row-main {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ck-row-title {
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: var(--w-heading);
+  overflow-wrap: anywhere;
+}
+
+.ck-row-period {
+  color: var(--ink-2);
+  font-weight: var(--w-medium);
+}
+
+.ck-row-sub {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  overflow-wrap: anywhere;
+}
+
+.ck-row-help {
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: var(--lh-body);
+}
+
+.ck-row-fp {
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+}
+
+.ck-side {
+  display: flex;
+  flex: 1 1 300px;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.ck-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+}
+
+.ck-card p {
+  margin: 0;
+  font-size: var(--t-small);
+  line-height: var(--lh-body);
+}
+
+.ck-small {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: var(--lh-body);
+}
+
+.ck-small strong {
+  color: var(--ink);
+}
+
+.ck-example {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+}
+
+.ck-example > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

@@ -1,0 +1,152 @@
+/*
+ * 디자인 토큰(D 단계 Task 1, 설계서 4절, 시안 3개의 값 그대로).
+ * - 색 hex는 이 파일의 :root 안에만 둔다(test/design-tokens.test.ts, DR-25). 다른 파일은 var(--…)만 쓴다.
+ * - 빨강·노랑 없음. 초록은 2판 S2(ADR-0008 캔버스)의 에메랄드 하나: 브랜드(링크·주 단추)와 채운 칸에만(--brand-*). 판단 색으로 쓰지 않음.
+ * - 상태는 글자 + 칸 모양(채운 칸/빈 칸/점 칸, ＝/≠)으로 나타낸다.
+ * - 움직임은 240ms 이하. 반복은 ppr-sweep(1200ms)·ppr-breathe(1100ms) 둘만, 자료가 실제로 바뀌는 동안만.
+ * - 층: 모의 띠(--z-mock)가 가장 위.
+ */
+
+:root {
+  /* 색: 차가운 회백 바탕, 거의 검은 글자, 청흑 잉크 하나 */
+  --canvas: #F4F5F7;
+  --surface: #FFFFFF;
+  --paper: #FBFAF6;
+  --ink: #141820;
+  --ink-2: #474E5B;
+  --ink-3: #646C7A;
+  --line: #DEE1E6;
+  --line-2: #C3C8D0;
+  --accent: #1E2B46;
+  --accent-press: #141E33;
+  --accent-hover: #2A3858;
+  --accent-soft: #E7EAF1;
+  --accent-soft-hover: #DEE2EB;
+  --accent-soft-press: #DADFE9;
+  --accent-line: #6F7C96;
+  --line-hover: #F7F8FA;
+  --row-hover: #FAFBFC;
+  --option-on: #FAFBFD;
+  --disabled: #C8CDD5;
+  --seg: #D3D7DD;
+  /* 2판 S2(ADR-0008 캔버스 Main·Asset·Shortlist·Phone): 에메랄드 하나. 링크·주 단추(--brand), 누름(--brand-press),
+     채운 칸·올라옴 표시(--brand-fill), "어떻게 돈이 되나요" 바탕(--brand-soft), 먹색 위 글자·단추(--brand-on-ink) */
+  --brand: #047857;
+  --brand-press: #065F46;
+  --brand-fill: #059669;
+  --brand-soft: #ECFDF5;
+  --brand-on-ink: #6EE7B7;
+
+  /* 반투명: 먹색 잉크의 옅은 막, 위쪽 틀의 유리, 모의 띠의 빗금 */
+  --ink-a06: rgba(20,24,32,.06);
+  --ink-a05: rgba(20,24,32,.05);
+  --ink-a12: rgba(20,24,32,.12);
+  --topbar-bg: rgba(244,245,247,.86);
+  --canvas-0: rgba(244,245,247,0);
+  --on-ink-stripe: rgba(255,255,255,.07);
+  --on-ink-line: rgba(255,255,255,.75);
+  --layer-shadow: 0 12px 32px -12px rgba(14,18,26,.28);
+  /* D Task 2: 아래에서 올라오는 시트의 위쪽 그림자, 영수증 종이의 그림자, 띠 훑기의 옅은 잉크 */
+  --sheet-shadow: 0 -12px 40px -12px rgba(14,18,26,.30);
+  --paper-shadow: 0 1px 2px rgba(20,24,32,.06), 0 12px 32px -18px rgba(20,24,32,.28);
+  --sweep: rgba(30,43,70,.14);
+
+  /* 글자: Pretendard 하나(D-153). 본문 15px/1.6 */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  /* 줄인 주소·지문·처리 번호만 고정폭(D-153 010 가, 사용자 결정) */
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --t-body: 15px;
+  --lh-body: 1.6;
+  --t-hero: 30px;
+  --t-question: 26px;
+  --t-record: 26px;
+  --t-receipt: 30px;
+  --t-sheet: 21px;
+  --t-h2: 19px;
+  --t-h3: 17px;
+  --t-button: 16.5px;
+  --t-button-sm: 15px;
+  --t-sub: 14px;
+  --t-small: 13px;
+  --t-caption: 12.5px;
+  --w-regular: 500;
+  --w-medium: 600;
+  --w-button: 650;
+  --w-heading: 700;
+  --w-display: 750;
+  --track-hero: -0.028em;
+  --track-question: -0.028em;
+  --track-record: -0.026em;
+  --track-receipt: -0.03em;
+  --track-sheet: -0.02em;
+  --track-h2: -0.02em;
+  --track-h3: -0.015em;
+  --track-button: -0.01em;
+
+  /* 모서리 */
+  --r-s: 10px;
+  --r-m: 16px;
+  --r-l: 22px;
+  --r-btn: 15px;
+  --r-btn-sm: 12px;
+  --r-chip: 9px;
+  --r-option: 18px;
+  --r-sheet: 26px;
+  --r-panel: 24px;
+  --r-cell: 6px;
+
+  /* 크기와 여백 */
+  --h-btn: 54px;
+  --h-btn-sm: 44px;
+  --h-icon: 44px;
+  --h-chip: 30px;
+  --h-option: 72px;
+  --h-row: 68px;
+  --h-fact: 48px;
+  --h-summary: 58px;
+  --topbar-h: 64px;
+  --mock-h: 42px;
+  --mock-total: calc(var(--mock-h) + env(safe-area-inset-bottom, 0px));
+  --gutter: 20px;
+  --content-max: 1120px;
+  /* 2판 S2: 둘러보기·자산 상세·비교의 넓은 본문(캔버스 1240px), 폰 아래 탭 높이 */
+  --content-wide: 1240px;
+  --tabs-h: 60px;
+
+  /* 움직임 */
+  --ease-out: cubic-bezier(.23,1,.32,1);
+  --ease-io: cubic-bezier(.77,0,.175,1);
+  --ease-drawer: cubic-bezier(.32,.72,0,1);
+  --dur-press: 140ms;
+  --dur-fast: 160ms;
+  --dur-chevron: 200ms;
+  --dur-step: 240ms;
+  --dur-sheet: 240ms;
+  --dur-reduced: 160ms;
+
+  /* 층 */
+  /* 2판 S2: 카드 안에서 늘린 링크 위로 단추를 올림 */
+  --z-raise: 1;
+  --z-top: 10;
+  --z-dock: 20;
+  --z-sheet: 40;
+  --z-mock: 60;
+}
+
+/* 폰: 좁은 폭(360px 안팎)에서 모의 띠 글이 두 줄이 되므로 띠 높이를 두 줄로 잡음(아래 고정 단추가 띠 바로 위에 오게) */
+@media (max-width: 759px) {
+  :root {
+    --mock-h: 54px;
+  }
+}
+
+/* 넓은 화면(760px 이상): 큰 제목과 여백 */
+@media (min-width: 760px) {
+  :root {
+    --t-hero: 40px;
+    --track-hero: -0.032em;
+    --t-question: 30px;
+    --t-record: 30px;
+    --gutter: 40px;
+  }
+}

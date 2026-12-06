@@ -1,16 +1,16 @@
-// 7-1번 탭 3.2절
-/** startsAt + k × periodSec. 주기 k가 시작하는 시각 (주기 k의 범위는 [periodStart, periodEnd)) */
-export function periodStart(startsAt: number, periodSec: number, k: number): number {
-  return startsAt + k * periodSec;
-}
+import { checkPositiveInt, checkUint } from './check';
 
-/** startsAt + (k + 1) × periodSec */
+const MAX_SAFE = Number.MAX_SAFE_INTEGER;
+
+/** k번째(0부터) 주기가 끝나는 시각(초) = startsAt + periodSec*(k+1) */
 export function periodEnd(startsAt: number, periodSec: number, k: number): number {
-  return startsAt + (k + 1) * periodSec;
+  checkUint('startsAt', startsAt, MAX_SAFE); checkPositiveInt('periodSec', periodSec); checkUint('k', k, MAX_SAFE);
+  return startsAt + periodSec * (k + 1);
 }
 
-/** until이 startsAt보다 작으면 0, 아니면 (until − startsAt)을 periodSec로 나눈 몫 */
+/** until 시각까지 끝난 주기의 수 */
 export function endedPeriods(startsAt: number, periodSec: number, until: number): number {
+  checkUint('startsAt', startsAt, MAX_SAFE); checkPositiveInt('periodSec', periodSec); checkUint('until', until, MAX_SAFE);
   if (until < startsAt) return 0;
   return Math.floor((until - startsAt) / periodSec);
 }

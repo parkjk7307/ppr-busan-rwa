@@ -1,22 +1,24 @@
-// 7-1번 탭 3.2절, 5번 탭 3.1절
-import { REC_PREFIX } from "./constants";
-import { concat, sha256 } from "./hash";
+import { REC_PREFIX, REC_PREFIX_V2 } from './constants';
+import { sha256 } from './hash';
+import { check32, checkU8, checkU16, checkU32 } from './check';
 
-function u32le(n: number): Uint8Array {
-  const b = new Uint8Array(4);
-  new DataView(b.buffer).setUint32(0, n, true);
-  return b;
-}
-
-/** SHA-256( REC_PREFIX ‖ asset 32 ‖ item 1 ‖ version 1 ‖ period 4 ‖ correction 1 ‖ signer 32 ), 입력 81바이트 */
+/** SHA-256( REC_PREFIX ‖ asset 32 ‖ item 1 ‖ version 1 ‖ period 4(LE) ‖ correction 1 ‖ signer 32 ) */
 export function recordNonce(
   asset: Uint8Array, item: number, version: number, period: number, correction: number, signer: Uint8Array,
 ): Uint8Array {
-  if (asset.length !== 32 || signer.length !== 32) throw new Error("주소는 32바이트여야 함");
-  const input = concat(
-    new TextEncoder().encode(REC_PREFIX), asset, Uint8Array.of(item), Uint8Array.of(version),
-    u32le(period), Uint8Array.of(correction), signer,
-  );
-  if (input.length !== 81) throw new Error("고유 번호 입력은 81바이트여야 함");
-  return sha256(input);
+  check32('asset', asset); checkU8('item', item); checkU8('version', version);
+  checkU32('period', period); checkU8('correction', correction); check32('signer', signer);
+  const mid = new Uint8Array(7);
+  const dv = new DataView(mid.buffer);
+  dv.setUint8(0, item); dv.setUint8(1, version); dv.setUint32(2, period, true); dv.setUint8(6, correction);
+  return sha256(REC_PREFIX, asset, mid.subarray(0, 2), mid.subarray(2, 7), signer);
+}
+
+/** 2판(ADR-0006): SHA-256( "ppr:rec:v2" ‖ asset 32 ‖ docType u16 LE ‖ seq u32 LE ‖ correction 1 ‖ holder 32 ) */
+export function recordNonceV2(asset: Uint8Array, docType: number, seq: number, correction: number, holder: Uint8Array): Uint8Array {
+  check32('asset', asset); checkU16('docType', docType); checkU32('seq', seq); checkU8('correction', correction); check32('holder', holder);
+  const mid = new Uint8Array(7);
+  const dv = new DataView(mid.buffer);
+  dv.setUint16(0, docType, true); dv.setUint32(2, seq, true); dv.setUint8(6, correction);
+  return sha256(REC_PREFIX_V2, asset, mid, holder);
 }

@@ -1,185 +1,178 @@
-"use client";
-// 지갑 연결 상태와 역할을 화면 전체에 나눠 줌 (W6-1, 7-1번 탭 9.2절 lib/wallet.ts의 화면 쪽).
-// wallet-standard 지갑은 @wallet-standard/react의 useWallets·useConnect, 서명은 @solana/react의 useSignTransaction·useSignMessage를 쓴다.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useSignMessage, useSignTransaction } from "@solana/react";
-import { useConnect, useWallets, type UiWallet, type UiWalletAccount } from "@wallet-standard/react";
-import type { Address } from "@solana/kit";
-import { WALLET_CHAIN } from "@/lib/config";
-import { TEST_WALLET_ENABLED, testWalletFromFile } from "@/lib/testWallet";
-import { detectRoles, type Roles, type WalletApi } from "@/lib/wallet";
-import { Addr } from "./Addr";
-import { Ico, Logout, User, Wallet } from "./Icon";
+'use client';
+// 지갑 연결 상태와 역할을 화면 전체에 나눔(7-1번 9.2절, P3-02, P3-03, P3-06, PF-12).
+// - 시험용 지갑 조건(NEXT_PUBLIC_TEST_WALLET=1 + localnet)이고 window에 열쇠가 있으면 처음 열 때 스스로 연결함(testWalletFromWindow만 그 값을 읽음).
+// - 그 밖에는 "로그인하기"를 누르면 Phantom(wallet-standard)에 연결함. 단추 옆 "이게 뭐예요?"에 Phantom을 시험 환경에 맞추는 법(PF-D6).
+// - 역할은 연결할 때마다 체인에서 읽음(rolesOf, lib/roles.ts loadRoles). 읽기 전·실패면 roles는 null(메뉴는 자산 찾기만).
+//   읽기 상태(rolesState)는 none·loading·failed·ready로 나눔: 실패하면 보유자·운영자 화면이 읽는 중에 머물지 않고
+//   안내와 다시 읽기(retryRoles)를 보임. 지갑이 바뀌면 처음부터 다시 읽어 앞 지갑의 실패가 남지 않음(M-9).
+// - 서버 부르기(RelayClient)는 하나를 나눠 씀: 로그인 표를 지갑마다 한 번만 받기 위함.
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { COPY } from '../lib/copy';
+import { WEB_CONFIG } from '../lib/config';
+import { webRpc } from '../lib/chain';
+import { RelayClient } from '../lib/api';
+import { connectPhantom, rolesOf, WalletNotFoundError, type Roles, type WalletPort } from '../lib/wallet';
+import { loadRoles, type RolesState } from '../lib/roles';
+import { testWalletFromWindow } from '../lib/test-wallet';
+import { Addr } from './Addr';
+import { useAccount } from './AccountProvider';
+import { Button } from './ui/Button';
 
-interface WalletCtx {
-  wallet: WalletApi | null;
+type WalletState = {
+  wallet: WalletPort | null;
+  /** 연결하지 않았거나, 아직 읽는 중이거나, 읽지 못했으면 null */
   roles: Roles | null;
-  rolesError: string | null;
-  connectTest(file: File): Promise<void>;
-  selectStandard(wallet: UiWallet, account: UiWalletAccount): void;
+  /** 역할 읽기의 상태(none·loading·failed·ready, M-9) */
+  rolesState: RolesState;
+  /** 역할을 다시 읽음(읽지 못했을 때의 다시 읽기 단추) */
+  retryRoles(): void;
+  /** 연결 실패의 화면 글 */
+  error: string | null;
+  connecting: boolean;
+  /** 화면 전체가 함께 쓰는 서버 부르기(로그인 표를 나눠 씀) */
+  relay: RelayClient;
+  connect(kind: 'phantom' | 'test'): Promise<void>;
   disconnect(): void;
-  refreshRoles(): void;
-}
+};
 
-const Ctx = createContext<WalletCtx | null>(null);
-
-export function useWallet(): WalletCtx {
-  const c = useContext(Ctx);
-  if (!c) throw new Error("WalletProvider 밖에서 useWallet을 불렀습니다.");
-  return c;
-}
-
-const SIGN_TX = "solana:signTransaction";
-const SIGN_MSG = "solana:signMessage";
-
-/** 지갑이 이 체인 이름을 모르면(예: 시험용 체인) 지갑이 아는 솔라나 체인으로 서명을 요청. 보내기는 화면이 직접 하므로 서명만 받으면 됨 */
-function chainFor(account: UiWalletAccount): `solana:${string}` {
-  if (account.chains.includes(WALLET_CHAIN)) return WALLET_CHAIN;
-  return (account.chains.find((c) => c.startsWith("solana:")) ?? WALLET_CHAIN) as `solana:${string}`;
-}
-
-/** 고른 wallet-standard 계정을 WalletApi로 바꿔 올려 줌. 훅은 계정마다 따로 불러야 해서 부품으로 둠 */
-function StandardBridge({ wallet, account, onApi }: { wallet: UiWallet; account: UiWalletAccount; onApi: (api: WalletApi) => void }) {
-  const signTx = useSignTransaction(account, chainFor(account));
-  const signMsg = useSignMessage(account);
-  useEffect(() => {
-    onApi({
-      address: account.address as Address,
-      kind: "standard",
-      name: wallet.name,
-      async signTransaction(wire) {
-        const out = await signTx({ transaction: wire });
-        return Uint8Array.from(out.signedTransaction);
-      },
-      async signMessage(message) {
-        if (!account.features.includes(SIGN_MSG)) throw new Error("이 지갑은 글 서명을 지원하지 않아 서버 본인 확인을 할 수 없습니다. 글 서명을 지원하는 지갑을 쓰세요.");
-        const out = await signMsg({ message });
-        return Uint8Array.from(out.signature);
-      },
-    });
-  }, [account, wallet, signTx, signMsg, onApi]);
-  return null;
-}
+const WalletContext = createContext<WalletState | null>(null);
 
 export function WalletProvider({ children }: { children: ReactNode }) {
-  const [wallet, setWallet] = useState<WalletApi | null>(null);
-  const [std, setStd] = useState<{ wallet: UiWallet; account: UiWalletAccount } | null>(null);
-  const [roles, setRoles] = useState<Roles | null>(null);
-  const [rolesError, setRolesError] = useState<string | null>(null);
-  const [rolesTick, setRolesTick] = useState(0);
-
-  useEffect(() => {
-    setRoles(null);
-    setRolesError(null);
-    if (!wallet) return;
-    let live = true;
-    detectRoles(wallet.address)
-      .then((r) => { if (live) setRoles(r); })
-      .catch((e) => { if (live) setRolesError(`역할을 읽지 못했습니다. 체인에 연결할 수 없습니다(${String(e?.message ?? e).slice(0, 80)}). 잠시 뒤 다시 연결하세요.`); });
-    return () => { live = false; };
-  }, [wallet, rolesTick]);
-
-  const connectTest = useCallback(async (file: File) => {
-    setStd(null);
-    setWallet(await testWalletFromFile(file));
-  }, []);
-
-  const selectStandard = useCallback((w: UiWallet, account: UiWalletAccount) => {
-    if (!account.features.includes(SIGN_TX)) throw new Error(`${w.name} 지갑은 거래 서명(solana:signTransaction)을 지원하지 않습니다. 다른 지갑을 쓰세요.`);
-    setWallet(null);
-    setStd({ wallet: w, account });
-  }, []);
-
-  const disconnect = useCallback(() => { setStd(null); setWallet(null); }, []);
-  const refreshRoles = useCallback(() => setRolesTick((t) => t + 1), []);
-
-  const value = useMemo<WalletCtx>(() => ({ wallet, roles, rolesError, connectTest, selectStandard, disconnect, refreshRoles }),
-    [wallet, roles, rolesError, connectTest, selectStandard, disconnect, refreshRoles]);
-
-  return (
-    <Ctx.Provider value={value}>
-      {std && <StandardBridge key={std.account.address} wallet={std.wallet} account={std.account} onApi={setWallet} />}
-      {children}
-    </Ctx.Provider>
-  );
-}
-
-/** wallet-standard 지갑 하나의 연결 단추 */
-function StandardWalletButton({ w, onError }: { w: UiWallet; onError: (msg: string) => void }) {
-  const [connecting, connect] = useConnect(w);
-  const { selectStandard } = useWallet();
-  return (
-    <button
-      type="button"
-      className="btn btn-small"
-      disabled={connecting}
-      data-testid="wallet-connect-standard"
-      data-wallet={w.name}
-      onClick={async () => {
-        try {
-          const accounts = await connect();
-          const acc = accounts[0] ?? w.accounts[0];
-          if (!acc) throw new Error("지갑이 계정을 주지 않았습니다.");
-          selectStandard(w, acc);
-        } catch (e) {
-          onError(`지갑을 연결하지 못했습니다. ${String((e as Error)?.message ?? e).slice(0, 120)} 지갑 창을 확인한 뒤 다시 누르세요.`);
-        }
-      }}
-    >
-      {w.icon && <img src={w.icon} alt="" width={16} height={16} />} {w.name}
-    </button>
-  );
-}
-
-
-/** 위쪽 틀의 지갑 연결 영역 (W6-1) */
-export function WalletConnect() {
-  const wallets = useWallets();
-  const { wallet, roles, rolesError, connectTest, disconnect } = useWallet();
+  const [wallet, setWallet] = useState<WalletPort | null>(null);
+  const [rolesState, setRolesState] = useState<RolesState>({ status: 'none' });
+  const [rolesTry, setRolesTry] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const solana = wallets.filter((w) => w.chains.some((c) => c.startsWith("solana:")) && w.features.includes("standard:connect"));
+  const [connecting, setConnecting] = useState(false);
+  const current = useRef<WalletPort | null>(null);
+  current.current = wallet;
+  const relay = useMemo(() => new RelayClient(WEB_CONFIG.relayUrl, () => current.current), []);
 
-  if (wallet) {
-    const roleText = roles === null ? (rolesError ? "역할 모름" : "역할 확인 중") : [roles.admin && "운영자", roles.holder && "보유자"].filter(Boolean).join(", ") || "열람자"; // 운영자도 보유자도 아닌 지갑은 열람자 (DECISIONS.md D-50)
-    return (
-      <div className="wallet" data-testid="wallet-status" data-address={wallet.address} data-kind={wallet.kind}>
-        <span className="wallet-name"><Ico icon={Wallet} />{wallet.name}</span>
-        <Addr value={wallet.address} />
-        <span className="wallet-role" data-testid="wallet-role"><Ico icon={User} />{roleText}</span>
-        <button type="button" className="btn btn-small btn-ghost" data-testid="wallet-disconnect" onClick={disconnect}><Ico icon={Logout} />연결 끊기</button>
-        {rolesError && <span className="alert-inline" role="alert">{rolesError}</span>}
-      </div>
-    );
-  }
+  // 시험용 지갑 자동 연결(PF-12). 조건이 꺼져 있으면 testWalletFromWindow가 null
+  useEffect(() => {
+    const tw = testWalletFromWindow();
+    if (tw) setWallet(tw);
+  }, []);
+
+  // 역할은 체인에서(P3-06). 지갑이 바뀌거나 다시 읽기를 누르면 처음부터(loading) 다시 읽고, 늦게 온 앞 답은 버림(M-9)
+  useEffect(
+    () => loadRoles((w) => rolesOf(webRpc(), WEB_CONFIG.addresses, w), wallet?.address ?? null, setRolesState),
+    [wallet, rolesTry],
+  );
+  const retryRoles = useCallback(() => setRolesTry((n) => n + 1), []);
+  const roles = rolesState.status === 'ready' ? rolesState.roles : null;
+
+  const connect = useCallback(async (kind: 'phantom' | 'test') => {
+    setError(null);
+    setConnecting(true);
+    try {
+      const w = kind === 'test' ? testWalletFromWindow() : await connectPhantom();
+      if (!w) throw new WalletNotFoundError();
+      setWallet(w);
+    } catch (e) {
+      setError(e instanceof WalletNotFoundError ? COPY.common.walletNotFound : COPY.common.connectFailed);
+    } finally {
+      setConnecting(false);
+    }
+  }, []);
+
+  const disconnect = useCallback(() => {
+    if (current.current) relay.forget(current.current.address);
+    setWallet(null);
+    setError(null);
+  }, [relay]);
+
+  const value = useMemo<WalletState>(
+    () => ({ wallet, roles, rolesState, retryRoles, error, connecting, relay, connect, disconnect }),
+    [wallet, roles, rolesState, retryRoles, error, connecting, relay, connect, disconnect],
+  );
+  return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;
+}
+
+export function useWallet(): WalletState {
+  const v = useContext(WalletContext);
+  if (!v) throw new Error('useWallet: WalletProvider missing'); // 개발자 오류(화면 글이 아님). 화면 파일에는 한글을 적지 않음
+  return v;
+}
+
+/**
+ * "Phantom 설정 방법"(PF-D6, D 최종 검토 M-2: "이게 뭐예요?"는 화면마다 한 곳이라 틀 쪽은 제 이름): 로그인하기 옆의 조용한 글자 단추. 누르면 틀 아래에 한 장이 뜨고
+ * Phantom을 시험 환경에 맞추는 법(COPY.help.phantomDevnet)을 보임. 연 때만 그림, Esc·바깥 누름·다시 누름으로 닫힘. 화면을 잠그지 않음
+ */
+function WalletWhatIsThis() {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const root = useRef<HTMLDivElement | null>(null);
+  const toggle = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setOpen(false); toggle.current?.focus(); }
+    };
+    const onDown = (e: PointerEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+    };
+  }, [open]);
   return (
-    <div className="wallet">
-      <button type="button" className="btn btn-small" data-testid="wallet-connect" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <Ico icon={Wallet} />지갑 연결
+    <div className="wallet-what" ref={root} data-open={open ? 'true' : 'false'}>
+      <button
+        ref={toggle}
+        type="button"
+        className="wallet-what-toggle"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {COPY.common.phantomGuide}
       </button>
       {open && (
-        <div className="wallet-menu" role="dialog" aria-label="지갑 고르기">
-          {solana.length === 0 && <p className="muted">이 브라우저에서 찾은 솔라나 지갑이 없습니다. 지갑 확장 프로그램을 설치한 뒤 새로 고치세요.</p>}
-          {solana.map((w) => <StandardWalletButton key={w.name} w={w} onError={setError} />)}
-          {TEST_WALLET_ENABLED && (
-            <label className="test-wallet">
-              시험용 지갑 (시험 환경에서만 보임): 열쇠 파일 고르기
-              <input
-                type="file"
-                accept=".json,application/json"
-                data-testid="test-wallet-key-file"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!f) return;
-                  try { await connectTest(f); setOpen(false); setError(null); } catch (err) { setError(String((err as Error).message)); }
-                }}
-              />
-            </label>
-          )}
-          {error && <p className="alert alert-error" role="alert">{error}</p>}
+        <div className="wallet-what-panel" id={panelId} role="note">
+          <p>{COPY.help.phantomDevnet}</p>
         </div>
       )}
     </div>
+  );
+}
+
+/** 위쪽 틀의 지갑 자리: 로그인하기(connect-wallet)와 "이게 뭐예요?", 또는 로그인한 주소와 로그아웃(disconnect-wallet) */
+export function WalletControls() {
+  const { wallet, error, rolesState, connecting, connect, disconnect } = useWallet();
+  // 이메일로 로그인했으면 위쪽 틀에는 지갑 로그인을 두지 않음(두 개의 "로그인"이 헷갈리고 폰 첫 줄이 좁음). 관리 열쇠 지갑은 가입 검토 화면에서 연결함(ADR-0005)
+  const { account } = useAccount();
+  // 연결 실패 글이 없고 역할을 읽지 못했으면 머리에도 알림(메뉴가 다 보이지 않는 까닭)
+  const shown = error ?? (wallet && rolesState.status === 'failed' ? COPY.common.rolesUnreadable : null);
+  return (
+    <>
+      {wallet ? (
+        <>
+          <span className="wallet-address">
+            <span className="visually-hidden">{COPY.common.connectedWallet}</span>
+            <Addr value={wallet.address} />
+          </span>
+          <Button variant="quiet" size="sm" data-testid="disconnect-wallet" onClick={disconnect}>
+            {COPY.common.disconnectWallet}
+          </Button>
+        </>
+      ) : account ? null : (
+        <>
+          <WalletWhatIsThis />
+          <Button
+            variant="line"
+            size="sm"
+            data-testid="connect-wallet"
+            disabled={connecting}
+            onClick={() => { void connect(testWalletFromWindow() ? 'test' : 'phantom'); }}
+          >
+            {COPY.common.connectWallet}
+          </Button>
+        </>
+      )}
+      {shown && <p className="wallet-error" role="alert">{shown}</p>}
+    </>
   );
 }

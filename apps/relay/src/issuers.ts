@@ -1,30 +1,67 @@
-// 7-1번 탭 2.1절 issuers.ts: 보유자 이름.
-//   API-09 GET /api/issuers   확인 없음 → issuers 표 전부 (5번 탭 2.2절 "서명자 공개키와 이름의 목록")
-//   POST /api/issuers         관리 열쇠의 표가 필요. 받는 것 pubkey, name (7-1번 탭 8.3절 아래, 13.1절 S-04)
-// 관리 열쇠는 서버가 갖지 않는다(7-1번 탭 2.2절). "관리 열쇠의 표"인지는 체인의 설정 계정에 적힌 admin과 표의 지갑을 비교해 본다.
-// 이름은 누구나 볼 수 있다 (5번 탭 3.6절 "보유자 이름 | 누구나"). 1번 탭과의 어긋남은 점검 보고서 A-8 (보고서에 적음).
-// 브라우저는 받은 이름의 해시를 체인의 name_hash와 비교해 같을 때만 이름을 보인다(5번 탭 2.3절). 서버는 이름을 확인하지 않는다.
-import type { FastifyInstance } from "fastify";
-import { isAddress } from "@solana/kit";
-import { ApiError } from "./errors";
-import type { Auth } from "./auth";
-import type { AssetReader } from "./assets";
-import type { Db } from "./db";
+/**
+ * API-09 보유자 이름(7-1번 8.3절) + 이름 소금(ADR-0007, 설계서 5.7절). 이름과 소금은 체인에 올리지 않고(체인에는 sha256(소금 ‖ 이름)만) 서버 표에 둔다.
+ * - 넣기는 관리 열쇠의 표만. 체인 IssuerV2의 name_hash == sha256(salt ‖ name)일 때만 받는다(@ppr/core verifyIssuerName).
+ * - 읽기는 {pubkey, name, salt}(소금은 16진수 64자, 옛 줄은 null). 화면이 직접 해시해 체인 값과 맞춰 본다.
+ * - 읽을 수 있는 사람(설계서 5.7절 "자격 있는 사람", 2판 M0 판정, D-M0-2): 승인된 증권사·운영자 계정은 모든 줄, 승인된 보유자 계정은
+ *   자기 줄(묶인 서명 열쇠 주소)만, 관리 열쇠 지갑 표는 모든 줄(SCR-07 보유자 관리·holder:register). 로그인 안 함 401, 그 밖 403.
+ * - 소금의 원본은 이 표 하나: 보유자 승인(accounts.ts) 때 줄을 만들고, 체인 등록 뒤 넣기(POST)는 같은 값을 체인과 맞춰 봄.
+ * 소금을 지우는 운영자 기능은 만들지 않는다(정책만, 5.7절).
+ */
+import type { FastifyInstance } from 'fastify';
+import { address, type Address } from '@solana/kit';
+import { fromHex, toHex, verifyIssuerName } from '@ppr/core';
+import { fetchMaybeIssuerV2, issuer2Pda } from '@ppr/registry-client';
+import { HttpError, optionalWallet, requireWallet } from './auth';
+import { optionalAccount } from './accounts';
+import type { ChainConfig } from './chain-config';
+import type { Db } from './db';
+import type { RelayRpc } from './relay';
 
-export function registerIssuerRoutes(app: FastifyInstance, ctx: { db: Db; auth: Auth; reader: AssetReader }) {
-  app.get("/api/issuers", async () => {
-    const rows = ctx.db.prepare("SELECT pubkey, name FROM issuers ORDER BY pubkey").all() as { pubkey: string; name: string }[];
-    return { issuers: rows };
+export const NAME_MAX = 50;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+export function registerIssuers(app: FastifyInstance, deps: { db: Db; rpc: RelayRpc | null; chainConfig: (() => Promise<ChainConfig>) | null }) {
+  const { db } = deps;
+  type IssuerRow = { pubkey: string; name: string; salt: Buffer | null };
+  const out = (rows: IssuerRow[]) => rows.map((r) => ({ pubkey: r.pubkey, name: r.name, salt: r.salt ? toHex(new Uint8Array(r.salt)) : null }));
+  const all = () => db.prepare('SELECT pubkey, name, salt FROM issuers ORDER BY pubkey').all() as IssuerRow[];
+  const forbidden = () => new HttpError(403, 'ROLE_FORBIDDEN', '이 기능을 쓸 수 있는 역할이 아니거나 아직 승인 전입니다.');
+
+  app.get('/api/issuers', async (req) => {
+    const acc = optionalAccount(req);
+    if (acc) {
+      if (acc.kyc !== 'approved') throw forbidden();
+      if (acc.role === 'firm' || acc.role === 'operator') return out(all());
+      if (acc.role === 'holder' && acc.signer) {
+        return out(db.prepare('SELECT pubkey, name, salt FROM issuers WHERE pubkey=?').all(acc.signer) as IssuerRow[]);
+      }
+      throw forbidden();
+    }
+    const wallet = optionalWallet(req);
+    if (wallet === null) throw new HttpError(401, 'UNAUTHORIZED', '로그인이 필요합니다.');
+    if (!deps.chainConfig || wallet !== (await deps.chainConfig()).admin) throw forbidden();
+    return out(all());
   });
 
-  app.post("/api/issuers", async (req) => {
-    const wallet = ctx.auth.requireWallet(req);
-    if (wallet !== (await ctx.reader.admin())) throw new ApiError(403, "NOT_ADMIN", "관리 열쇠로만 할 수 있습니다.");
-    const body = (req.body ?? {}) as { pubkey?: unknown; name?: unknown };
-    if (typeof body.pubkey !== "string" || !isAddress(body.pubkey) || typeof body.name !== "string" || body.name.trim() === "")
-      throw new ApiError(400, "BAD_REQUEST", "pubkey(공개키, base58)와 name(이름)을 보내세요.");
-    // 다시 넣으면 바꿈 (5번 탭 3.6절: 잃으면 "운영자가 다시 넣음")
-    ctx.db.prepare("INSERT INTO issuers (pubkey, name) VALUES (?, ?) ON CONFLICT(pubkey) DO UPDATE SET name = excluded.name").run(body.pubkey, body.name);
-    return { pubkey: body.pubkey, name: body.name };
+  app.post('/api/issuers', async (req) => {
+    const wallet = requireWallet(req);
+    if (!deps.rpc || !deps.chainConfig) throw new HttpError(503, 'CHAIN_UNAVAILABLE', '지금 기록 저장소에 연결할 수 없습니다. 잠시 뒤 다시 시도하세요.');
+    const cc = await deps.chainConfig();
+    if (wallet !== cc.admin) throw new HttpError(403, 'NOT_ADMIN', '관리 열쇠로 본인 확인한 경우에만 이름을 넣을 수 있습니다.');
+    const body = (req.body ?? {}) as { pubkey?: unknown; name?: unknown; salt?: unknown };
+    let pubkey: Address;
+    try { pubkey = address(body.pubkey as string); } catch { throw new HttpError(400, 'BAD_REQUEST', '보유자 주소 형식이 맞지 않습니다.'); }
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (name.length < 1 || [...name].length > NAME_MAX) throw new HttpError(400, 'BAD_NAME', `이름은 1자 이상 ${NAME_MAX}자 이하여야 합니다.`);
+    if (typeof body.salt !== 'string' || !HEX64.test(body.salt)) throw new HttpError(400, 'BAD_REQUEST', '소금은 소문자 16진수 64자여야 합니다.');
+    const salt = fromHex(body.salt);
+    const issuer = await fetchMaybeIssuerV2(deps.rpc, await issuer2Pda(pubkey, cc.program), { commitment: 'confirmed' });
+    if (!issuer.exists) throw new HttpError(404, 'ISSUER_NOT_FOUND', '등록된 보유자가 아닙니다.');
+    if (!verifyIssuerName(name, salt, new Uint8Array(issuer.data.nameHash))) {
+      throw new HttpError(400, 'NAME_MISMATCH', '이 이름이 등록할 때 적은 이름과 다릅니다.');
+    }
+    db.prepare('INSERT INTO issuers(pubkey, name, salt) VALUES(?,?,?) ON CONFLICT(pubkey) DO UPDATE SET name=excluded.name, salt=excluded.salt')
+      .run(pubkey, name, Buffer.from(salt));
+    return { pubkey, name, salt: toHex(salt) };
   });
 }

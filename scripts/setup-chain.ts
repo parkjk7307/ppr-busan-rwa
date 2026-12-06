@@ -1,38 +1,42 @@
-// 7-1번 탭 10절 `pnpm setup:chain`: 5.1절의 여섯 단계. 이미 만든 것은 건너뜀. 끝나면 주소표 파일.
-//
-// 환경 변수 (7-1번 탭 2.2절): RPC_URL(기본 개발망), REGISTRY_PROGRAM_ID, ADDRESSES_FILE, ADMIN_KEY_FILE
-// 시험용 체인(RPC_URL이 127.0.0.1/localhost)에서는 관리 열쇠에 SOL을 받아 두고, 주소표 기본 이름을
-// addresses.localnet.json으로 해 개발망의 addresses.devnet.json을 덮어쓰지 않는다.
-import { connect, ensureChain, errText, fundLocal, loadKey, requireBalance, scriptEnv, writeAddresses, type StepResult } from "./lib/chain";
+/** pnpm setup:chain — 발급 권한·양식·설정을 만들고 addresses.<cluster>.json(공개 주소만, 수수료 지갑 공개키 포함)을 저장소 루트에 씀. 수수료 지갑 열쇠는 FEE_PAYER_KEY_FILE 또는 keys/fee-payer.json */
+import { writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getRpc, getRpcSubscriptions, RATE_LIMIT_RETRY, RPC_URL } from './lib/env';
+import { retryingRpc } from '@ppr/chain';
+import { loadFeePayer, loadSigner } from './lib/keys';
+import { payerNoop, sendIx, sendPartiallySigned } from './lib/send';
+import { clusterOf, ensureClusterFunds, setupChain, toAddresses } from './lib/setup';
+import type { W0Ctx } from './w0/types';
 
 async function main() {
-  const env = scriptEnv();
-  const conn = connect(env.rpcUrl);
-  console.log(`setup:chain · ${env.rpcUrl}${conn.local ? " (시험용 체인)" : ""}`);
-  console.log(`등록부 프로그램 ${env.program}\n`);
-
-  const prog = await conn.rpc.getAccountInfo(env.program, { encoding: "base64" }).send();
-  if (!prog.value?.executable) throw new Error(`등록부 프로그램 ${env.program}이 이 체인에 없습니다. 먼저 올리세요(7번 탭 부록 A 5번).`);
-
-  const admin = await loadKey("admin", env.adminKeyFile);
-  await fundLocal(conn, admin.address);
-  // 발급 권한·양식 셋·설정 계정의 보증금과 수수료를 넉넉히 잡은 값
-  await requireBalance(conn, admin.address, 50_000_000n, "관리 열쇠");
-
-  const rows: StepResult[] = [];
-  const addrs = await ensureChain(conn, env.program, admin, (r) => {
-    rows.push(r);
-    console.log(`[${r.result}] ${r.step}. ${r.what} — ${r.detail}`);
+  const cluster = await clusterOf(RPC_URL);
+  const base = {
+    rpc: retryingRpc(getRpc(), RATE_LIMIT_RETRY),
+    rpcSubscriptions: getRpcSubscriptions(),
+    admin: await loadSigner('admin'),
+    feePayer: await loadFeePayer(),
+    holders: [await loadSigner('holder-1'), await loadSigner('holder-2'), await loadSigner('holder-3')],
+    runId: 0,
+    notes: [],
+  } as W0Ctx;
+  await ensureClusterFunds(base, cluster);
+  const r = await setupChain({
+    rpc: base.rpc,
+    admin: base.admin,
+    feePayer: base.feePayer,
+    payerNoop: payerNoop(base),
+    sendIx: (ixs, signers = []) => sendIx(base, ixs, signers),
+    sendPartiallySigned: (ixs, authority) => sendPartiallySigned(base, ixs, authority),
   });
-
-  // 6. 주소표 쓰기
-  writeAddresses(env.addressesFile, addrs);
-  console.log(`[씀] 6. 주소표 쓰기 — ${env.addressesFile}`);
-
-  const made = rows.filter((r) => r.result === "만듦").length;
-  const skipped = rows.filter((r) => r.result === "건너뜀").length;
-  console.log(`\n프로그램   ${addrs.program}\n발급 권한  ${addrs.credential}\n양식       ${addrs.schemas.join(", ")}\n설정       ${addrs.config}`);
-  console.log(`\n요약: 만듦 ${made}, 건너뜀 ${skipped}, 주소표 ${env.addressesFile}`);
+  const out = toAddresses(cluster, r, base.feePayer.address);
+  const file = join(dirname(fileURLToPath(import.meta.url)), '..', `addresses.${cluster}.json`);
+  writeFileSync(file, JSON.stringify(out, null, 2) + '\n');
+  console.log(JSON.stringify(out, null, 2));
+  console.log(`저장: ${file}`);
 }
 
-main().catch((e) => { console.error(`실패: ${errText(e)}`); process.exit(1); });
+main().catch((e) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

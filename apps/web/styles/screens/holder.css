@@ -1,0 +1,364 @@
+/*
+ * SCR-04 내 자산(D Task 7, 설계서 5절, 계획 DR-21·24, 판정 PF-D5). 색은 토큰(var)만.
+ * - 머리(h1 + 한 줄 + 이게 뭐예요? + 주 동작 하나) → 등록한 자산 목록. 등록을 시작하면 머리 자리에 단계 흐름(ui.css StepFlow)
+ * - 목록 줄은 흰 장 하나에 구분선(카드 안 카드 없음). 줄 = 제목(모의 종류 + 줄인 주소) / 기록한 기간·등록 시각 / 약속 / 단추 둘
+ * - 넓은 화면: 흐름이 열리면 목록은 단계 목록 280px 옆 가운데 520px 칸에, 닫혀 있으면 한 칸 최대 720px(DR-24)
+ */
+
+.assets-page {
+  display: grid;
+  gap: 28px;
+  max-width: 720px;
+}
+
+.assets-page[data-flow-open='true'] {
+  max-width: none;
+  gap: 20px;
+  /* 폰: 아래 고정 주 동작(54 + 위아래 여백)만큼 비움. 모의 띠 몫은 body가 비움 */
+  padding-bottom: 96px;
+}
+
+.assets-head {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+
+.assets-lead {
+  max-width: 56ch;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.assets-start {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.assets-start .btn {
+  width: 100%;
+}
+
+/* ── 등록한 자산 목록 ── */
+
+.assets-mine {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.assets-mine-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.assets-count {
+  color: var(--ink-3);
+  font-size: var(--t-sub);
+  font-weight: var(--w-medium);
+}
+
+.mine-list {
+  display: grid;
+  margin: 0;
+  padding: 0 18px;
+  list-style: none;
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+
+.mine-item {
+  display: grid;
+  gap: 12px;
+  padding: 18px 0;
+}
+
+.mine-item + .mine-item {
+  border-top: 1px solid var(--line);
+}
+
+.mine-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mine-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.mine-link {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.mine-link:active {
+  opacity: 0.7;
+}
+
+.mine-title .addr-short {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  font-weight: var(--w-regular);
+}
+
+.mine-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.mine-meta b {
+  color: var(--ink);
+  font-weight: var(--w-button);
+}
+
+.mine-items {
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.mine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 시트가 그 자산을 보이지 않는 동안의 약속 바꾸기 진행(그 줄 안, 옅은 바탕 한 줄 — 상자 안 상자 아님) */
+.mine-tx {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-m);
+  background: var(--canvas);
+}
+
+.mine-tx-title {
+  font-size: var(--t-sub);
+  font-weight: var(--w-button);
+}
+
+.mine-tx .tx-progress {
+  margin: 0;
+}
+
+/* ── 등록 흐름 안 ── */
+
+.reg-id {
+  margin-top: 4px;
+}
+
+.reg-fp {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+
+.reg-fp-label {
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.reg-fp-value {
+  justify-self: end;
+}
+
+.reg-fp-empty {
+  justify-self: end;
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+
+.reg-fp-notice {
+  grid-column: 1 / -1;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.assets-page .flow .notice-box,
+.assets-page .flow .error-line,
+.assets-page .flow [role='status'].muted-line {
+  margin-top: 14px;
+}
+
+.item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 12px;
+}
+
+.item-preset-hint {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+
+.reg-items {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reg-result {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.reg-result-notice {
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+/* ── 시트 안(약속 바꾸기, 소개 고치기) ── */
+
+.sheet-asset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-bottom: 18px;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.sheet-asset b {
+  color: var(--ink);
+  font-weight: var(--w-button);
+}
+
+.commitment-change,
+.intro-editor {
+  display: grid;
+  gap: 14px;
+}
+
+.commitment-change .item-actions {
+  margin-top: -2px;
+}
+
+.intro-input {
+  width: 100%;
+  min-height: 140px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--line);
+  line-height: 1.6;
+  resize: vertical;
+  transition: box-shadow var(--dur-fast) ease;
+}
+
+.intro-input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.intro-input[aria-invalid='true'] {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+.intro-count {
+  margin-top: -8px;
+  justify-self: end;
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+
+.intro-count[data-over='true'] {
+  color: var(--ink);
+  font-weight: var(--w-button);
+}
+
+.intro-editor .switch-row {
+  margin: 0;
+}
+
+/* ── 넓은 화면 ── */
+
+@media (min-width: 560px) {
+  .mine-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 20px;
+  }
+
+  .mine-tx {
+    grid-column: 1 / -1;
+  }
+
+  .assets-start .btn {
+    width: auto;
+    min-width: 220px;
+  }
+}
+
+@media (min-width: 760px) {
+  .assets-page[data-flow-open='true'] {
+    grid-template-columns: 280px minmax(0, 1fr);
+    column-gap: 40px;
+    padding-bottom: 24px;
+  }
+
+  .assets-page[data-flow-open='true'] > .flow {
+    grid-column: 1 / -1;
+  }
+
+  .assets-page[data-flow-open='true'] > .assets-below {
+    grid-column: 2;
+    width: 100%;
+    max-width: 520px;
+    justify-self: center;
+  }
+
+  .assets-page[data-flow-open='true'] > .assets-mine {
+    margin-top: 12px;
+  }
+}
+
+/* ── 기록과 기간 줄(components/ItemRows.tsx): 기록 고르기 + 기간 길이 + 빼기 ── */
+
+.item-rows {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+
+.sheet .item-row {
+  padding: 0;
+  background: none;
+}
+
+.item-row > .item-remove {
+  min-height: 50px;
+  padding: 0 12px;
+}

@@ -1,0 +1,316 @@
+/*
+ * SCR-06 받은 연락 요청, SCR-08 보낸 연락 요청(D Task 8, 설계서 5절, 계획 DR-23·24, 판정 PF-D7). 색은 토큰(var)만.
+ * - 머리(h1 + 한 줄 + 이게 뭐예요?) → 요청 카드 목록. 카드 제목 h2, 카드 안 작은 흐름은 h3(흐름 제목)·h4(질문)
+ * - 카드 = 흰 장 하나. 안은 간격과 구분선으로만 나눔(카드 안에 카드·상자를 넣지 않음). 전달함 흐름은 위 구분선 아래
+ * - 상태는 글자 + 칸 모양: 요청(기다림 = 테두리 칸, 수락함 = 채운 칸, 받지 않음 = 엑스 칸),
+ *   전달(올리지 않음 = 점선 칸, 올림 = 채운 칸, 받음 = 가운데 점 칸, 기한 지남 = 엑스 칸, D-146 그대로)
+ * - 한 칸 최대 720px(DR-24)
+ */
+
+.requests-page {
+  display: grid;
+  gap: 28px;
+  max-width: 720px;
+}
+
+.requests-head {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+
+.requests-lead {
+  max-width: 56ch;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.req-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ── 요청 카드 ── */
+
+.req-card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px 20px 18px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+
+.req-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+
+.req-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: var(--t-h3);
+  letter-spacing: var(--track-h3);
+}
+
+.req-title .mono-link {
+  font-size: 15px;
+  font-weight: var(--w-button);
+}
+
+.req-title-text {
+  font-weight: var(--w-heading);
+}
+
+/* 상태 표시: 글자 + 칸 모양(색만으로 나타내지 않음) */
+.req-status,
+.handoff-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-size: var(--t-sub);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+}
+
+.req-status .status-cell,
+.handoff-state .status-cell {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+
+.req-status[data-state='approved'] .status-cell,
+.handoff-state[data-state='uploaded'] .status-cell {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.req-status[data-state='rejected'] .status-cell,
+.handoff-state[data-state='expired'] .status-cell {
+  background:
+    linear-gradient(45deg, transparent calc(50% - 0.75px), var(--ink-3) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)),
+    linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--ink-3) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)),
+    var(--surface);
+}
+
+.req-card[data-status='rejected'] .req-title-text {
+  color: var(--ink-2);
+}
+
+.handoff-state[data-state='none'] .status-cell {
+  box-shadow: none;
+  outline: 1.5px dashed var(--ink-3);
+  outline-offset: -1.5px;
+}
+
+.handoff-state[data-state='received'] .status-cell {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  background: radial-gradient(circle, var(--accent) 0 28%, var(--surface) 31%);
+}
+
+/* 사실 줄(요청한 지갑, 받은·보낸 시각, 전달 상태): 이름 칸은 가장 긴 이름 폭(줄이 꺾이지 않게), 줄마다 같은 칸 */
+.req-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 20px;
+  margin: 0;
+  font-size: var(--t-sub);
+}
+
+.req-facts > div {
+  display: contents;
+}
+
+.req-facts dt {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  color: var(--ink-2);
+}
+
+.req-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  margin: 0;
+}
+
+.handoff-expires {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+/* 메모·연락 방법(사람이 쓴 글, 글자 그대로): 상자 없이 이름 위 + 글 */
+.req-note {
+  display: grid;
+  gap: 4px;
+}
+
+.req-note-label {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+}
+
+.req-note-text {
+  max-width: 62ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.req-note-text[data-deleted='true'] {
+  color: var(--ink-2);
+}
+
+/* ── 기다리는 요청의 답(SCR-06): 연락 방법 칸 → 수락하기 / 받지 않기 → 같은 카드 안 확인 ── */
+
+.req-answer {
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.req-answer textarea {
+  min-height: 88px;
+}
+
+.req-hint {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.req-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.req-confirm {
+  display: grid;
+  gap: 12px;
+}
+
+.req-confirm-text {
+  font-size: 15px;
+  font-weight: var(--w-medium);
+  line-height: 1.55;
+}
+
+/* ── 전달함 흐름(카드 안 작은 흐름, DR-23) ── */
+
+.handoff-area {
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* 흐름 제목(h3)은 조용한 이름표 크기, 질문(h4)이 그 단계의 주인공 */
+.handoff-area .flow-inline-title {
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+  font-weight: var(--w-button);
+  letter-spacing: 0;
+}
+
+.handoff-area .flow-question {
+  margin-bottom: 10px;
+}
+
+.handoff-body {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.handoff-body .drop {
+  min-height: 132px;
+}
+
+/* 확인 단계: 받을 지갑과 되돌릴 수 없다는 글(상자 없이 줄로) */
+.handoff-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0 0;
+  border-top: 1px dashed var(--line-2);
+}
+
+.handoff-recipient {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: var(--t-sub);
+}
+
+.handoff-recipient-label {
+  color: var(--ink-2);
+}
+
+.handoff-irreversible {
+  font-size: 15px;
+  font-weight: var(--w-medium);
+  line-height: 1.55;
+}
+
+.handoff-ask {
+  display: grid;
+  gap: 10px;
+}
+
+.handoff-ask .req-actions {
+  justify-content: flex-start;
+}
+
+.handoff-status {
+  color: var(--ink);
+  font-size: var(--t-sub);
+  font-weight: var(--w-medium);
+}
+
+/* 받은 결과(Task 5의 결과 줄 모양 BundleVerifyTable)를 카드 폭에 맞춤 */
+.handoff-result {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.handoff-hint {
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+@media (max-width: 559px) {
+  .req-card {
+    padding: 18px 16px 16px;
+  }
+
+  .req-facts {
+    column-gap: 14px;
+  }
+
+  .req-actions .btn {
+    flex: 1 1 auto;
+  }
+}

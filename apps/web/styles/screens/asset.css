@@ -1,0 +1,982 @@
+/*
+ * SCR-02 자산 상세(D Task 4, 시안 1, 설계서 5절, 계획 DR-05~09·DR-17·DR-24). 색은 토큰(var)만.
+ * - 주인공은 기간 띠 하나(흰 바탕 한 장). 나머지는 조용히: 사실 줄은 선만, 최근 기록은 한 장의 줄 목록, 접힌 곳은 한 장(.disclosure-list)
+ * - 폰: 두 칸을 풀고(display: contents) order로 차례를 만듦. 연락 요청 단추는 모의 띠 바로 위 아래 고정(shell .dock)
+ *   "직접 확인하기"는 960px 아래에서 page.tsx가 본문 칸(띠 바로 뒤)에 그려 DOM 차례 = 보이는 차례(D Task 9)
+ * - 960px 이상: 두 칸(본문 + 옆 340px), 옆 칸은 붙어 다님(--side-top은 page.tsx useStickySide). 760~959px은 한 칸이고 연락은 카드
+ * - 카드 안에 카드 없음: 띠 아래 설명 칸·결과 목록은 구분선으로만 나눔. 한쪽 굵은 선 없음
+ * - 움직임: 직접 확인하기의 훑기(ppr-sweep)만, 공개 장부를 읽는 동안(data-scanning)만. 설명 칸은 화살표로 자주 바뀌어 움직이지 않음
+ */
+
+.asset-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  /* 폰: 아래 고정 연락 단추(54 + 위아래 여백)만큼 비움. 모의 띠 몫은 body가 비움 */
+  padding-bottom: 84px;
+}
+
+.asset-col-main,
+.asset-col-side,
+.o-contact {
+  display: contents;
+}
+
+.o-hero { order: 1; }
+.o-facts { order: 2; }
+.o-dup { order: 3; }
+.o-ledger { order: 4; }
+.o-verify { order: 5; }
+.o-recent { order: 6; }
+.o-intro { order: 7; }
+.o-more { order: 8; }
+.o-bundle { order: 9; }
+
+.o-dup:empty,
+.o-intro:empty {
+  display: none;
+}
+
+/* ── 머리: 종류 칩·보유자 → 자산 줄 → 큰 요약 한 줄(h1) → 한 줄 설명 → "이게 뭐예요?" ── */
+
+.asset-hero {
+  display: grid;
+  justify-items: start;
+  padding-top: 8px;
+}
+
+.asset-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: var(--w-regular);
+}
+
+.kind-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--t-small);
+  font-weight: var(--w-button);
+}
+
+.asset-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 14px;
+  color: var(--ink-2);
+  font-size: 17px;
+  font-weight: var(--w-medium);
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+}
+
+.asset-line-addr .addr-short {
+  color: var(--ink-3);
+  font-weight: var(--w-regular);
+}
+
+.asset-hero-line {
+  margin-top: 2px;
+}
+
+.asset-hero-sub {
+  max-width: 46ch;
+  margin-top: 12px;
+  color: var(--ink-2);
+}
+
+.asset-hero .what-open {
+  margin-top: 6px;
+}
+
+/* ── 사실 셋: 폰은 선으로 나눈 세 줄, 넓은 화면은 가로 세 칸(이름 위, 값 아래) ── */
+
+.asset-facts {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.asset-fact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: var(--h-fact);
+  padding: 6px 0;
+  font-size: var(--t-sub);
+}
+
+.asset-fact + .asset-fact {
+  border-top: 1px solid var(--line);
+}
+
+.asset-fact dt {
+  color: var(--ink-2);
+}
+
+.asset-fact dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: var(--w-medium);
+}
+
+.tz {
+  color: var(--ink-3);
+  font-size: var(--t-caption);
+  font-weight: var(--w-regular);
+}
+
+/* ── 같은 식별값 띠: 사실만. 옅은 잉크 바탕 + 아이콘 + 글(경고색·한쪽 굵은 선 없음, P4-06) ── */
+
+.duplicate-band {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--r-m);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.duplicate-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-weight: var(--w-medium);
+}
+
+.duplicate-title > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--accent);
+}
+
+.duplicate-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 0 28px;
+  list-style: none;
+}
+
+.duplicate-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  font-size: var(--t-sub);
+}
+
+.duplicate-when {
+  color: var(--ink-2);
+}
+
+/* ── 기간 띠: 이 화면의 하나뿐인 주인공(흰 바탕 한 장) ── */
+
+.asset-ledger {
+  padding: 22px 18px 18px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+
+.asset-ledger-sub {
+  margin: 2px 0 6px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
+
+/* 띠 아래 설명 칸(DR-06): 같은 장 안, 구분선으로만 나눔. 글 길이가 바뀌어도 띠가 밀리지 않게 최소 높이 */
+.period-detail {
+  min-height: 92px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.period-detail-hint {
+  padding-top: 10px;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.period-detail-when {
+  font-size: 16px;
+  font-weight: var(--w-heading);
+  letter-spacing: -0.01em;
+}
+
+.period-detail-what {
+  margin-bottom: 10px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.period-detail-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: var(--t-sub);
+}
+
+.period-detail-row .ledger-swatch {
+  margin-top: 2px;
+}
+
+.period-detail-row b {
+  font-weight: var(--w-button);
+}
+
+.period-detail-line {
+  display: block;
+}
+
+.period-detail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--h-btn-sm);
+  margin-top: 4px;
+  color: var(--accent);
+  font-size: var(--t-sub);
+  font-weight: var(--w-button);
+  text-decoration: none;
+}
+
+/* ── 제목 둘(본문 h2, 옆 칸 h2를 조금 작게) ── */
+
+.section-title {
+  font-size: var(--t-h2);
+}
+
+.side-title {
+  font-size: var(--t-h3);
+  letter-spacing: var(--track-h3);
+}
+
+/* ── 직접 확인하기(DR-07): 대기 → 읽는 중(훑기) → 같아요/달라요 ── */
+
+.verify-card {
+  padding: 20px 18px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+
+.verify-lead {
+  margin: 6px 0 14px;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+/* 정해지지 않은 진행: 가는 막대 위를 빛이 지나감(건수·채움 없음) */
+.verify-sweep {
+  position: relative;
+  display: block;
+  height: 4px;
+  margin: 14px 0 18px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--accent-soft);
+}
+
+.verify-sweep::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 20%, var(--accent-line) 50%, transparent 80%);
+}
+
+.verify-card[data-scanning='true'] .verify-sweep::after {
+  animation: ppr-sweep 1200ms linear infinite;
+}
+
+.verify-result-slot:empty {
+  display: none;
+}
+
+.verify-result {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.verify-result-title {
+  font-size: var(--t-h3);
+  font-weight: var(--w-heading);
+  letter-spacing: var(--track-h3);
+  line-height: 1.4;
+}
+
+.verify-result-sub,
+.verify-diff-list {
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.verify-diff-list {
+  color: var(--ink);
+}
+
+.verify-caveat,
+.intro-caveat,
+.contact-lock {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.55;
+}
+
+.verify-caveat {
+  margin-top: 10px;
+}
+
+.verify-caveat > svg,
+.intro-caveat > svg,
+.contact-lock > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.verify-card .error-line {
+  margin-top: 14px;
+}
+
+.verify-run {
+  margin-top: 14px;
+}
+
+.verify-run.btn-quiet {
+  margin-left: -12px;
+}
+
+/* 읽는 동안 단추는 aria-disabled(초점은 그대로). 누름 줄어듦 없음 */
+.verify-run[aria-disabled='true'] {
+  pointer-events: none;
+}
+
+/* ── 최근 기록·기록 전체: 한 장의 줄 목록, 줄 사이 가는 선 ── */
+
+.asset-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.asset-section-note {
+  color: var(--ink-3);
+  font-size: var(--t-caption);
+}
+
+.asset-empty {
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.rec-list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  list-style: none;
+}
+
+.rec-list li + li .rec-row {
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+.rec-row {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--h-row);
+  padding: 12px 14px 12px 18px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--dur-fast) ease;
+}
+
+.rec-row:active {
+  background: var(--canvas);
+}
+
+.rec-row .ledger-swatch {
+  width: 12px;
+  height: 16px;
+}
+
+.rec-main {
+  display: grid;
+  min-width: 0;
+}
+
+.rec-title {
+  font-weight: var(--w-button);
+  letter-spacing: -0.01em;
+}
+
+.rec-period {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.rec-side {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  text-align: right;
+}
+
+.rec-time {
+  color: var(--ink-2);
+  font-size: var(--t-caption);
+  white-space: nowrap;
+}
+
+.rec-tags,
+.commit-items {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.rec-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--r-cell);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+}
+
+.rec-tag[data-solid='true'] {
+  background: var(--accent-soft);
+  box-shadow: none;
+  color: var(--accent);
+}
+
+.rec-chevron {
+  color: var(--ink-3);
+}
+
+/* 기록 전체(접힌 곳 history): 최근 기록 바로 아래, 장 없이 글자 머리만. 열면 같은 줄 목록 */
+.history-all {
+  margin-top: 4px;
+  box-shadow: none;
+}
+
+.history-all > .disclosure-summary {
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  color: var(--accent);
+  font-size: 14.5px;
+}
+
+.history-all > .disclosure-summary .disclosure-chevron {
+  color: var(--accent);
+}
+
+.history-all > .disclosure-body {
+  padding: 0;
+}
+
+/* ── 보유자가 쓴 소개: 사용자 글은 조금 크게, 줄바꿈 그대로 ── */
+
+.asset-intro {
+  display: grid;
+  gap: 8px;
+}
+
+.intro-text {
+  max-width: 60ch;
+  font-size: var(--t-body);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── 접힌 곳 둘(세지 않은 기록, 약속이 바뀐 적): 한 장(.disclosure-list) ── */
+
+.more-lead,
+.more-empty {
+  margin-bottom: 10px;
+}
+
+.out-of-rule-list,
+.commit-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.out-of-rule-list li,
+.commit-row {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.commit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-weight: var(--w-button);
+}
+
+.commit-state {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  font-weight: var(--w-regular);
+}
+
+.commit-state[data-now='true'] {
+  color: var(--accent);
+  font-weight: var(--w-button);
+}
+
+.commit-start {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.commit-items {
+  justify-content: flex-start;
+}
+
+/* ── 꾸러미로 맞춰 보기: 선 하나 두른 줄 링크 ── */
+
+.bundle-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: var(--h-summary);
+  padding: 10px 16px 10px 18px;
+  border-radius: var(--r-l);
+  box-shadow: inset 0 0 0 1.5px var(--line-2);
+  color: var(--ink);
+  font-weight: var(--w-button);
+  text-decoration: none;
+  transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-fast) ease;
+}
+
+.bundle-link:active {
+  transform: scale(0.96);
+}
+
+.bundle-link-text small {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  font-weight: var(--w-regular);
+}
+
+.bundle-link > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+/* ── 연락 요청: 폰은 아래 고정 단추만(제목·글은 넓은 화면의 카드에서) ── */
+
+.contact-entry {
+  display: contents;
+}
+
+.contact-entry-title,
+.contact-entry-lead {
+  display: none;
+}
+
+/* 보낸 뒤 연 단추 자리: 선 두른 표시(같은 시트를 엶) */
+.contact-sent-mark {
+  appearance: none;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--h-btn);
+  border-radius: var(--r-btn);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line-2);
+  color: var(--ink);
+  font-size: 15.5px;
+  font-weight: var(--w-button);
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.contact-sent-mark > svg {
+  color: var(--accent);
+}
+
+.contact-sent-mark:active {
+  transform: scale(0.96);
+}
+
+/* 시트 안: 한 줄 → 남길 말 → 원본도 받기 스위치 → 열쇠 사본 → 자물쇠 줄 → 보내기 */
+.contact-form {
+  display: grid;
+  gap: 0;
+}
+
+.contact-lead {
+  margin: 0 0 18px;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+
+.contact-field {
+  margin-bottom: 6px;
+  font-size: 13.5px;
+  font-weight: var(--w-button);
+}
+
+.contact-memo {
+  width: 100%;
+  min-height: 96px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--line);
+  resize: vertical;
+  transition: box-shadow var(--dur-fast) ease;
+}
+
+.contact-memo::placeholder {
+  color: var(--ink-3);
+}
+
+.contact-memo:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* 원본도 받기: 진짜 checkbox를 스위치 모양으로(e2e가 check). 줄 전체가 label */
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 18px 0 6px;
+  cursor: pointer;
+}
+
+.switch-label {
+  display: block;
+  font-weight: var(--w-button);
+}
+
+.switch-hint {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 50px;
+  height: 30px;
+  margin: 0;
+  border-radius: 15px;
+  background: var(--line-2);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 3px var(--ink-a12);
+  transition: transform 200ms var(--ease-out);
+}
+
+.switch:checked {
+  background: var(--accent);
+}
+
+.switch:checked::after {
+  transform: translateX(20px);
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* 열쇠 사본 단계: 시트 안에서는 상자 없이(카드 안에 카드 없음) */
+.contact-form .enc-key-step {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.contact-form .enc-key-backup {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.contact-form .enc-key-note {
+  padding: 0;
+  box-shadow: none;
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.contact-form .error-line {
+  margin-top: 12px;
+}
+
+.contact-lock {
+  margin: 16px 0 14px;
+}
+
+.contact-need-login {
+  color: var(--ink-2);
+}
+
+/* 보낸 요청: 아이콘 원 + 제목 + 한 줄 + 링크 */
+.contact-sent {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.contact-sent:focus {
+  outline: none;
+}
+
+.contact-sent:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.contact-sent-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.contact-sent-title {
+  font-size: var(--t-h3);
+  font-weight: var(--w-heading);
+  letter-spacing: var(--track-h3);
+}
+
+.contact-sent-lead {
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.contact-sent-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--h-btn-sm);
+  font-weight: var(--w-button);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rec-row:hover {
+    background: var(--row-hover);
+  }
+
+  .bundle-link:hover {
+    background: var(--line-hover);
+  }
+
+  .contact-sent-mark:hover {
+    background: var(--line-hover);
+  }
+
+  .history-all > .disclosure-summary:hover {
+    background: var(--ink-a05);
+  }
+}
+
+/* ── 760px 이상: 큰 글자·여백, 연락은 카드(단추는 흐름 안) ── */
+
+@media (min-width: 760px) {
+  .asset-layout {
+    gap: 30px;
+    padding-bottom: 0;
+  }
+
+  .asset-hero {
+    padding-top: 0;
+  }
+
+  .asset-line {
+    font-size: 18px;
+  }
+
+  .asset-facts {
+    grid-template-columns: repeat(3, auto);
+    justify-content: start;
+    gap: 0 36px;
+    border: 0;
+  }
+
+  .asset-fact {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 2px;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .asset-fact + .asset-fact {
+    border: 0;
+  }
+
+  .asset-ledger {
+    padding: 26px 26px 22px;
+  }
+
+  .verify-card {
+    padding: 20px;
+  }
+
+  /* 연락 카드는 최근 기록 뒤(DOM 차례와 같게 → Tab 차례 = 보이는 차례, D Task 9). 폰(760 아래)은 아래 고정 단추라 차례와 상관없음 */
+  .o-contact {
+    display: block;
+    order: 7;
+  }
+
+  .contact-entry {
+    display: block;
+    padding: 20px;
+    border-radius: var(--r-l);
+    background: var(--surface);
+  }
+
+  .contact-entry-title {
+    display: block;
+  }
+
+  .contact-entry-lead {
+    display: block;
+    margin: 6px 0 14px;
+    color: var(--ink-2);
+    font-size: var(--t-sub);
+  }
+
+  .o-recent { order: 6; }
+  .o-intro { order: 8; }
+  .o-more { order: 9; }
+  .o-bundle { order: 10; }
+}
+
+/* ── 960px 이상: 두 칸(DR-24). 옆 칸은 붙어 다님 ── */
+
+@media (min-width: 960px) {
+  .asset-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    align-items: start;
+    gap: 40px;
+  }
+
+  .asset-col-main,
+  .asset-col-side {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .asset-col-main {
+    gap: 30px;
+  }
+
+  .asset-col-side {
+    position: sticky;
+    top: var(--side-top, 92px);
+    gap: 14px;
+  }
+
+  /* 옆 칸 안의 차례는 DOM 그대로(직접 확인하기 → 연락 → 소개 → 접힌 곳 → 꾸러미) */
+  .asset-col-side > * {
+    order: 0;
+  }
+
+  .asset-col-main > .o-facts {
+    margin-top: -4px;
+  }
+
+  .o-intro {
+    margin-top: 12px;
+  }
+
+  .asset-intro {
+    padding: 0 4px;
+  }
+}
+
+/* ── 줄이기 설정: 훑기 멈춤, 누름 줄어듦·스위치 미끄러짐 없음 ── */
+@media (prefers-reduced-motion: reduce) {
+  .verify-card[data-scanning='true'] .verify-sweep::after {
+    animation: none;
+    opacity: 0;
+  }
+
+  .bundle-link:active,
+  .contact-sent-mark:active {
+    transform: none;
+  }
+
+  .switch::after,
+  .rec-row {
+    transition: none;
+  }
+}

@@ -1,0 +1,534 @@
+/*
+ * 2판 S3(ADR-0008 캔버스 Sourcing·Main의 종): 내 소싱(저장함·연락 중·지난 업체)과 위쪽 틀의 종 알림.
+ * - 색은 토큰만. 상태는 색만이 아니라 글자 + 모양(보냈어요 = 테두리 원, 받아 줬어요 = 채운 원, 꾸러미 = 꾸러미 모양, 새 문서 = 채운 알약 / 없음 = 테두리 알약,
+ *   알림 스위치 = 켜짐·꺼짐 글자 + 동그라미 위치, 안 읽은 알림 = 채운 점 + "새 알림" 글자).
+ * - 넓은 본문은 market.css(.shell-main:has(> .market-page))를 그대로 씀.
+ */
+
+.sg-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sg-head p {
+  margin: 0;
+}
+
+.sg-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 24px;
+}
+
+.sg-gate p {
+  margin: 0;
+}
+
+/* ── 보기 고르기(세그먼트) ── */
+.mk-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--seg);
+}
+
+.mk-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-body);
+  font-weight: var(--w-medium);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+}
+
+.mk-seg-btn:active {
+  transform: scale(0.96);
+}
+
+.mk-seg-btn[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px var(--ink-a12);
+}
+
+/* ── 줄 ── */
+.sg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sg-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 16px 18px;
+}
+
+.sg-row-top {
+  align-items: flex-start;
+}
+
+.sg-pickbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 16px;
+}
+
+.sg-pick-text {
+  font-size: var(--t-sub);
+  font-weight: var(--w-medium);
+}
+
+.sg-off {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1.5px dashed var(--accent-line);
+  border-radius: var(--r-s);
+  background: var(--canvas);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-sub);
+  font-weight: var(--w-button);
+  cursor: not-allowed;
+}
+
+.sg-pick {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.sg-pick input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.sg-id {
+  display: flex;
+  flex: 2 1 280px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sg-ident {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 줄 안의 첫 칸(저장함·지난 업체)은 자산 소개만 하는 칸이라 .sg-id로 넓이를 받고, 그 안의 .sg-ident는 높이를 늘리지 않음 */
+.sg-id-wide {
+  flex-basis: 300px;
+  gap: 8px;
+}
+
+.sg-side {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sg-side .sg-news {
+  flex: 0 0 auto;
+}
+
+.sg-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sg-name {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: var(--w-heading);
+  text-decoration: none;
+}
+
+.sg-name:hover {
+  color: var(--brand);
+}
+
+.sg-news {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sg-new,
+.sg-none {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: var(--w-heading);
+}
+
+.sg-new {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.sg-none {
+  border: 1px solid var(--line-2);
+  color: var(--ink-2);
+  font-weight: var(--w-medium);
+}
+
+.sg-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sg-empty {
+  margin: 0;
+  padding: 24px;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+  text-align: center;
+}
+
+/* ── 알림 스위치(켜짐·꺼짐 글자와 동그라미 위치) ── */
+.sg-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+  cursor: pointer;
+}
+
+.sg-track {
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.sg-track i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  transition: left var(--dur-fast) var(--ease-out);
+}
+
+.sg-switch[aria-checked='true'] .sg-track {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+
+.sg-switch[aria-checked='true'] .sg-track i {
+  left: 18px;
+  background: var(--surface);
+}
+
+.sg-switch-state {
+  font-weight: var(--w-regular);
+}
+
+/* ── 연락 중: 상태 알약(글자 + 모양) ── */
+.sg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.sg-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: var(--t-sub);
+  font-weight: var(--w-heading);
+}
+
+.sg-dot-fill,
+.sg-dot-ring {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.sg-dot-fill {
+  background: var(--ink);
+}
+
+.sg-dot-ring {
+  border: 1.5px solid var(--ink);
+}
+
+.sg-contact {
+  align-self: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--canvas);
+  font-size: var(--t-sub);
+}
+
+/* ── 지난 업체 ── */
+.sg-private {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--ink);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.sg-private svg {
+  flex: 0 0 auto;
+}
+
+.sg-private p {
+  margin: 0;
+  font-size: var(--t-sub);
+  line-height: 1.7;
+}
+
+.sg-memo {
+  display: flex;
+  flex: 2 1 320px;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sg-memo label {
+  font-size: var(--t-small);
+  font-weight: var(--w-heading);
+}
+
+.sg-memo textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-sub);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* ── 위쪽 틀의 종 ── */
+.bell {
+  position: relative;
+}
+
+.bell-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--h-icon);
+  height: var(--h-icon);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform var(--dur-press) var(--ease-out);
+}
+
+.bell-btn:active {
+  transform: scale(0.96);
+}
+
+.bell-count {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 11px;
+  font-weight: var(--w-heading);
+}
+
+.bell-panel {
+  position: absolute;
+  top: calc(var(--h-icon) + 8px);
+  right: 0;
+  z-index: var(--z-dock);
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--layer-shadow);
+}
+
+.bell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--accent-soft);
+  font-size: var(--t-body);
+}
+
+.bell-readall {
+  min-height: 36px;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+  cursor: pointer;
+}
+
+.bell-readall:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.bell-list {
+  max-height: 340px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.bell-item {
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--accent-soft);
+}
+
+.bell-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--t-sub);
+  line-height: 1.5;
+}
+
+.bell-text a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.bell-time {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.bell-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 50%;
+}
+
+.bell-dot-new {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.bell-empty {
+  margin: 0;
+  padding: 18px 16px;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.bell-note {
+  margin: 0;
+  padding: 10px 16px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (max-width: 759px) {
+  .sg-row {
+    padding: 14px;
+  }
+
+  /* 폰: 종 창은 화면 가운데 위쪽에 맞춰 뜸(종이 오른쪽 끝에 있어도 잘리지 않게) */
+  .bell {
+    position: static;
+  }
+
+  .bell-panel {
+    top: calc(var(--topbar-h) + 4px);
+    right: 16px;
+    left: 16px;
+    width: auto;
+    max-width: none;
+  }
+}
+
+.sg-row > .sg-ident {
+  flex: 2 1 280px;
+}

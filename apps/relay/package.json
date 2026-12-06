@@ -1,21 +1,39 @@
 {
   "name": "@ppr/relay",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./auth": "./src/auth.ts",
+    "./relay": "./src/relay.ts",
+    "./requests": "./src/requests.ts",
+    "./intros": "./src/intros.ts",
+    "./handoffs": "./src/handoffs.ts",
+    "./server": "./src/server.ts",
+    "./db": "./src/db.ts",
+    "./v1/inspect": "./src/v1/inspect.ts"
+  },
   "scripts": {
+    "dev": "tsx src/main.ts",
     "test": "vitest run",
-    "start": "tsx src/server.ts"
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "@fastify/cors": "11.4.3",
+    "@ppr/chain": "workspace:*",
     "@ppr/core": "workspace:*",
+    "@ppr/crypto": "workspace:*",
     "@ppr/judge": "workspace:*",
+    "@ppr/registry-client": "workspace:*",
     "@solana/kit": "5.5.1",
     "better-sqlite3": "13.2.0",
-    "fastify": "5.12.8",
-    "sas-lib": "1.0.10"
+    "fastify": "5.12.8"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "9.6.0"
+    "@types/better-sqlite3": "7.6.13",
+    "@types/node": "26.6.11",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }

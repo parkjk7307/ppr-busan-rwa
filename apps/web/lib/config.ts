@@ -1,29 +1,37 @@
-// 화면의 설정값을 한곳에 모음 (CLAUDE.md 7절 "값을 코드 여러 곳에 흩어 적지 않습니다").
-// 정적 파일로 내보내므로(REQ-N-05) 값은 빌드할 때의 NEXT_PUBLIC_* 환경 변수로 정해진다.
-import type { Address } from "@solana/kit";
-import { DEPLOYED_REGISTRY_PROGRAM_ID } from "@ppr/core";
+/**
+ * 화면 설정(계획의 공통 규칙 "환경").
+ * - 주소표: 빌드 때 next.config.ts가 ADDRESSES_FILE(기본 addresses.localnet.json)을 읽어 NEXT_PUBLIC_ADDRESSES_JSON으로 넣음.
+ * - NEXT_PUBLIC_RPC_URL(기본 http://127.0.0.1:8899, 개발망 주소표면 꼭 있어야 함: resolveRpcUrl, CR-5), NEXT_PUBLIC_RELAY_URL(기본 http://127.0.0.1:8787).
+ * - 시험용 지갑은 NEXT_PUBLIC_TEST_WALLET=1이고 주소표의 cluster가 localnet일 때만 켜짐(P3-02).
+ * Next는 `process.env.NEXT_PUBLIC_…`를 글자 그대로 적은 곳만 빌드 때 값으로 바꾸므로, 아래 WEB_CONFIG에서 하나씩 적는다.
+ */
+import { DEFAULT_RPC_URL, parseAddresses, resolveRpcUrl, type WebAddresses } from './addresses';
 
-/** 개발망에 올린 등록부 프로그램 주소 (DECISIONS.md "개발망에 올린 것"). 시험용 체인도 같은 열쇠로 올려 주소가 같다. 값은 core 한곳에 둠 */
-const DEFAULT_PROGRAM_ID = DEPLOYED_REGISTRY_PROGRAM_ID;
-/** 스크립트와 같은 기본값: 개발망 (DECISIONS.md D-28) */
-const DEFAULT_RPC_URL = "https://api.devnet.solana.com";
+export { DEFAULT_RPC_URL, parseAddresses, resolveRpcUrl, type WebAddresses };
 
-export const RPC_URL: string = process.env.NEXT_PUBLIC_RPC_URL || DEFAULT_RPC_URL;
-export const PROGRAM_ID = (process.env.NEXT_PUBLIC_REGISTRY_PROGRAM_ID || DEFAULT_PROGRAM_ID) as Address;
-/** 중계 서버 주소. 비어 있으면 화면과 같은 출처의 /api (next dev는 next.config.mjs의 넘기기로 중계 서버에 닿음) */
-export const RELAY_URL: string = (process.env.NEXT_PUBLIC_RELAY_URL || "").replace(/\/$/, "");
-
-export const isLocalRpc = (url: string) => /\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0)(:|\/|$)/.test(url);
-export const LOCAL = isLocalRpc(RPC_URL);
-
-/** 지갑에 알리는 체인 이름 (wallet-standard). 시험용 체인은 localnet */
-export const WALLET_CHAIN: `solana:${string}` = LOCAL ? "solana:localnet" : "solana:devnet";
-
-/** 체인 탐색기 주소 (4번 탭 3.4절 "옆의 단추로 체인 탐색기를 엶") */
-function explorerQuery(): string {
-  if (LOCAL) return `?cluster=custom&customUrl=${encodeURIComponent(RPC_URL)}`;
-  if (/devnet/.test(RPC_URL)) return "?cluster=devnet";
-  return `?cluster=custom&customUrl=${encodeURIComponent(RPC_URL)}`;
+/** 시험용 지갑은 NEXT_PUBLIC_TEST_WALLET=1이고 주소표의 cluster가 localnet일 때만 켜짐(P3-02). 개발망 빌드에서는 켜지지 않음 */
+export function testWalletEnabled(env: { NEXT_PUBLIC_TEST_WALLET?: string }, cluster: WebAddresses['cluster']): boolean {
+  return env.NEXT_PUBLIC_TEST_WALLET === '1' && cluster === 'localnet';
 }
-export const explorerTx = (signature: string) => `https://explorer.solana.com/tx/${signature}${explorerQuery()}`;
-export const explorerAddress = (address: string) => `https://explorer.solana.com/address/${address}${explorerQuery()}`;
+
+export type WebConfig = { addresses: WebAddresses; rpcUrl: string; relayUrl: string; testWallet: boolean };
+
+export const DEFAULT_RELAY_URL = 'http://127.0.0.1:8787';
+
+export function loadWebConfig(env: { addressesJson?: string; rpcUrl?: string; relayUrl?: string; testWallet?: string }): WebConfig {
+  if (!env.addressesJson) throw new Error('NEXT_PUBLIC_ADDRESSES_JSON이 없음(next.config.ts가 빌드 때 주소표를 넣어야 함)');
+  const addresses = parseAddresses(JSON.parse(env.addressesJson));
+  return {
+    addresses,
+    rpcUrl: resolveRpcUrl(addresses.cluster, env.rpcUrl),
+    relayUrl: env.relayUrl || DEFAULT_RELAY_URL,
+    testWallet: testWalletEnabled({ NEXT_PUBLIC_TEST_WALLET: env.testWallet }, addresses.cluster),
+  };
+}
+
+export const WEB_CONFIG: WebConfig = loadWebConfig({
+  addressesJson: process.env.NEXT_PUBLIC_ADDRESSES_JSON,
+  rpcUrl: process.env.NEXT_PUBLIC_RPC_URL,
+  relayUrl: process.env.NEXT_PUBLIC_RELAY_URL,
+  testWallet: process.env.NEXT_PUBLIC_TEST_WALLET,
+});

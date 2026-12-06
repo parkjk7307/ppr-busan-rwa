@@ -1,139 +1,188 @@
-// 7-1번 탭 8.3절 API-02 GET /api/assets, API-03 GET /api/assets/{주소} (5번 탭 2.2·2.3절, 3.4절).
-// 응답은 판정기(@ppr/judge의 loadJudgeInput → judgeAsset)의 결과 그대로다. 서버는 계산식을 따로 갖지 않는다(CLAUDE.md 4절).
-// API-03은 판정기 출력 뒤에 intro(14.2절)를 붙일 뿐이라, intro를 빼면 브라우저의 "다시 계산"과 글자 단위로 같다(TC-JDG-10).
-// 조회 결과의 임시 저장은 메모리에 10초 (8.1절, 5번 탭 2.3절). 소개(intro)는 체인 자료가 아니라 임시 저장하지 않고 늘 새로 읽는다.
-import type { FastifyInstance } from "fastify";
-import { getBase58Decoder, isAddress, type Address, type Base58EncodedBytes, type Rpc, type SolanaRpcApi } from "@solana/kit";
-import { judgeAsset, loadConfig, loadJudgeInput, type JudgeResult } from "@ppr/judge";
-import { ASSET_ID_HASH_OFFSET, ASSET_SIZE, ASSET_TYPE_OFFSET, assetPda, decodeAsset, fromHex, type ConfigAccount } from "@ppr/core";
-import { ApiError } from "./errors";
-import { now } from "./clock";
-import type { Auth } from "./auth";
-import type { Db } from "./db";
-import { introView } from "./intros";
+/**
+ * 조회 API: API-02 자산 목록, API-03 자산 하나(7-1번 8.3절). 값은 모두 @ppr/judge 2판 판정기 결과(JudgeResultV2)이며 서버는 계산을 따로 하지 않는다.
+ * API-03 = toCanonicalJson(JudgeResultV2)(+ 소개 합침), API-02 = 자산마다 그 결과의 배열(D-C3-2: 화면의 둘러보기 카드가 필수 문서·문서 요약을 씀).
+ * 목록은 등록 시각이 오래된 순이다. "기록 많은 순"으로 정렬하지 않는다(CLAUDE.md).
+ */
+import type { FastifyInstance } from 'fastify';
+import { address, type Address } from '@solana/kit';
+import { mapLimit } from '@ppr/chain';
+import { AssetNotFoundError, assetListFilters, listedInMarket, loadAndJudge, toCanonicalJson, type JudgeResultV2, type JudgeRpcV2 } from '@ppr/judge';
+import { HttpError, optionalWallet } from './auth';
+import type { Db } from './db';
+import { hasIntroRow, introFor, publicIntro, readAssetHolder } from './intros';
+import type { Clock } from './clock';
+import { redactText } from './config';
+import { Limiter } from './limiter';
+import type { ChainConfig } from './chain-config';
+import type { RelayRpc } from './relay';
 
-/** 체인 읽기. 시험에서는 가짜로 바꿔 끼움 */
-export interface AssetReader {
-  /** 자산 계정의 보유자. 등록부의 자산 계정이 아니면 null */
-  holderOf(asset: string): Promise<string | null>;
-  /** 판정기를 돌린 결과와 보유자. 자산이 없으면 null. closed=false면 닫힌 기록 찾기(7-1번 탭 6.5절)의 주기별 조회를 하지 않음 */
-  judge(asset: string, opts?: { closed?: boolean }): Promise<{ result: JudgeResult; holder: string } | null>;
-  /** 조건(자산 종류, 식별값 해시)에 맞는 자산 주소들. 주소 순 */
-  find(filter: { type?: number; idHash?: Uint8Array }): Promise<string[]>;
-  /** 설정 계정의 관리 열쇠 (POST /api/issuers의 확인) */
-  admin(): Promise<string>;
-}
+export const ASSET_CACHE_SEC = 10;
+/** GET /api/assets*의 접속지별 1분 한도(P2 코드 리뷰 1: 없는 주소로 체인 읽기를 되풀이시키는 일을 줄임) */
+export const ASSETS_PER_IP_PER_MIN = 120;
+/** "없음" 임시 저장의 최대 개수. 넘으면 만료된 것을 지우고, 그래도 넘으면 모두 지움 */
+const NOT_FOUND_MAX = 10_000;
+const LIST_CONCURRENCY = 4;
+const HEX64 = /^[0-9a-f]{64}$/;
 
-const COMMITMENT = "confirmed" as const;
-const b58 = getBase58Decoder();
+const badQuery = (m: string) => new HttpError(400, 'BAD_QUERY', m);
 
-/** 실제 체인을 읽는 AssetReader. 계정 해석은 core, 판정 입력 모으기는 judge의 함수만 쓴다 */
-export function chainReader(rpc: Rpc<SolanaRpcApi>, programId: Address): AssetReader {
-  let config: ConfigAccount | undefined;
-  const cfg = async () => (config ??= await loadConfig(rpc, programId));
-
-  const reader: AssetReader = {
-    async holderOf(asset) {
-      if (!isAddress(asset)) return null;
-      const r = await rpc.getAccountInfo(asset, { encoding: "base64", commitment: COMMITMENT }).send();
-      if (!r.value || r.value.owner !== programId) return null;
-      let a;
-      try {
-        a = decodeAsset(new Uint8Array(Buffer.from(r.value.data[0], "base64")));
-      } catch {
-        return null; // 등록부의 다른 계정(설정, 서명자 정보)
-      }
-      if ((await assetPda(programId, a.holder, a.idHash)) !== asset) return null;
-      return a.holder;
-    },
-    async judge(asset, opts = {}) {
-      const holder = await reader.holderOf(asset);
-      if (!holder) return null;
-      const input = await loadJudgeInput(rpc, { programId, asset: asset as Address, config: await cfg(), closed: opts.closed });
-      return { result: judgeAsset(input), holder };
-    },
-    async find(f) {
-      type Filter = { dataSize: bigint } | { memcmp: { offset: bigint; bytes: Base58EncodedBytes; encoding: "base58" } };
-      const filters: Filter[] = [{ dataSize: BigInt(ASSET_SIZE) }];
-      if (f.type !== undefined)
-        filters.push({ memcmp: { offset: BigInt(ASSET_TYPE_OFFSET), bytes: b58.decode(Uint8Array.of(f.type)) as Base58EncodedBytes, encoding: "base58" } });
-      if (f.idHash)
-        filters.push({ memcmp: { offset: BigInt(ASSET_ID_HASH_OFFSET), bytes: b58.decode(f.idHash) as Base58EncodedBytes, encoding: "base58" } });
-      const res = await rpc.getProgramAccounts(programId, {
-        commitment: COMMITMENT, encoding: "base64", dataSlice: { offset: 0, length: 0 }, filters,
-      }).send();
-      return res.map((r) => r.pubkey as string).sort();
-    },
-    async admin() {
-      return (await cfg()).admin;
-    },
-  };
-  return reader;
-}
-
-const CACHE_SEC = 10;
-
-interface Cached<T> { at: number; value: T }
-
-/** 10초짜리 임시 저장 (8.1절). 시각은 clock.ts의 now()로 잼 */
-class TtlCache<T> {
-  private m = new Map<string, Cached<T>>();
-  async get(key: string, load: () => Promise<T>): Promise<T> {
-    const t = now();
-    const c = this.m.get(key);
-    if (c && t - c.at < CACHE_SEC) return c.value;
-    const value = await load();
-    this.m.set(key, { at: t, value });
-    if (this.m.size > 1000) for (const [k, v] of this.m) if (t - v.at >= CACHE_SEC) this.m.delete(k);
-    return value;
+/**
+ * 자산 하나의 조회 임시 저장(10초, 주입한 시계). evict는 API-01 성공 때 그 자산에, clear는 자산 등록 성공 때 부름.
+ * "없음"(NOT_FOUND)도 10초 저장해 없는 주소로 체인을 되풀이 읽지 않게 함(P2 코드 리뷰 1).
+ */
+export class AssetCache {
+  private m = new Map<string, { at: number; body: Promise<string> }>();
+  private gen = new Map<string, number>();
+  private epoch = 0;
+  private missing = new Map<string, number>();
+  constructor(private clock: Clock, private ttlSec = ASSET_CACHE_SEC) {}
+  async get(key: string, compute: () => Promise<string>): Promise<string> {
+    const now = this.clock.now();
+    const hit = this.m.get(key);
+    if (hit && now - hit.at < this.ttlSec) return hit.body;
+    const g = this.gen.get(key) ?? 0;
+    const ep = this.epoch;
+    const body = compute();
+    const entry = { at: now, body };
+    this.m.set(key, entry);
+    try {
+      return await body;
+    } catch (e) {
+      if (this.m.get(key) === entry) this.m.delete(key);
+      throw e;
+    } finally {
+      // 계산하는 동안 evict·clear가 있었으면 그 결과는 저장하지 않음
+      if (((this.gen.get(key) ?? 0) !== g || this.epoch !== ep) && this.m.get(key) === entry) this.m.delete(key);
+    }
+  }
+  evict(key: string): void {
+    this.m.delete(key);
+    this.missing.delete(key);
+    this.gen.set(key, (this.gen.get(key) ?? 0) + 1);
+  }
+  /** 모두 지움(자산 등록 성공 뒤: 같은 식별값의 다른 자산들의 중복 수가 바뀜) */
+  clear(): void {
+    this.m.clear();
+    this.missing.clear();
+    this.epoch++;
+  }
+  isNotFound(key: string): boolean {
+    const at = this.missing.get(key);
+    if (at === undefined) return false;
+    if (this.clock.now() - at < this.ttlSec) return true;
+    this.missing.delete(key);
+    return false;
+  }
+  markNotFound(key: string): void {
+    const now = this.clock.now();
+    if (this.missing.size >= NOT_FOUND_MAX) {
+      for (const [k, at] of this.missing) if (now - at >= this.ttlSec) this.missing.delete(k);
+      if (this.missing.size >= NOT_FOUND_MAX) this.missing.clear();
+    }
+    this.missing.set(key, now);
   }
 }
 
-/** API-02 한 줄: 판정기 결과에서 목록에 필요한 칸만 판정기의 값·순서 그대로 (실적 기간 = registeredAt~computedAt, 항목별 기록 수·최근 기록 시각 = items, 중복 = duplicates) */
-function listRow(r: JudgeResult) {
-  return { asset: r.asset, assetType: r.assetType, registeredAt: r.registeredAt, computedAt: r.computedAt, slot: r.slot, duplicates: r.duplicates, items: r.items };
+/** API-02 차례: 등록 시각 오래된 순, 같으면 주소 순(기록 수와 무관) */
+export function sortRows<T extends Pick<JudgeResultV2, 'asset' | 'registeredAt'>>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => (a.registeredAt - b.registeredAt) || (a.asset < b.asset ? -1 : a.asset > b.asset ? 1 : 0));
 }
 
-export function registerAssetRoutes(app: FastifyInstance, ctx: { reader: AssetReader; db: Db; auth: Auth }) {
-  const detailCache = new TtlCache<{ result: JudgeResult; holder: string } | null>();
-  const listCache = new TtlCache<ReturnType<typeof listRow>[]>();
+export type AssetsDeps = {
+  rpc: RelayRpc; clock: Clock; chainConfig: () => Promise<ChainConfig>; cache: AssetCache;
+  /** 소개 표(P4-09·10). 없으면 소개는 늘 null */
+  db?: Db;
+  /** 접속지별 1분 한도. 없으면 ASSETS_PER_IP_PER_MIN */
+  ratePerMin?: number;
+  /** 서버 기록. 기본은 console.warn */
+  log?: (msg: string) => void;
+};
 
-  // API-02 ① type과 idHash로 등록부 계정을 걸러 읽기 ② 자산마다 judgeAsset (목록에서는 닫힌 기록 찾기를 하지 않음, 7-1번 탭 6.5절)
-  app.get("/api/assets", async (req) => {
-    const q = req.query as { type?: string; idHash?: string };
-    let type: number | undefined;
-    let idHash: Uint8Array | undefined;
+const notFound = () => new HttpError(404, 'NOT_FOUND', '그 주소의 자산을 찾지 못했습니다.');
+
+export function registerAssets(app: FastifyInstance, deps: AssetsDeps) {
+  const { rpc, chainConfig, cache } = deps;
+  const judgeRpc = rpc as unknown as JudgeRpcV2;
+  const log = (m: string) => (deps.log ?? ((x: string) => console.warn(x)))(redactText(m));
+  const perIp = new Limiter(deps.clock, deps.ratePerMin ?? ASSETS_PER_IP_PER_MIN);
+  // 목록과 상세가 같은 한도를 씀. 넘으면 체인을 읽지 않고 429
+  const limit = (ip: string) => {
+    if (!perIp.allow(`ip:${ip}`)) throw new HttpError(429, 'RATE_LIMITED', '요청이 너무 많습니다. 잠시 뒤에 다시 시도해 주세요.');
+  };
+  const judge = async (asset: Address) => loadAndJudge(judgeRpc, asset, { program: (await chainConfig()).program });
+  /** 자산 하나의 API-03 글자(5번 3.4절). API-02도 같은 임시 저장(10초)을 써서 10초 안에는 다시 판정하지 않음(D-51) */
+  const detail = (asset: Address) => cache.get(asset, async () => toCanonicalJson(await judge(asset)));
+
+  app.get('/api/assets', async (req, reply) => {
+    limit(req.ip);
+    const q = req.query as { type?: unknown; idHash?: unknown };
+    let type: number | null = null;
     if (q.type !== undefined) {
-      if (!/^\d{1,3}$/.test(q.type) || Number(q.type) < 1 || Number(q.type) > 255)
-        throw new ApiError(400, "BAD_QUERY", "type은 자산 종류 번호(1~255)여야 합니다.");
+      if (typeof q.type !== 'string' || !/^\d{1,3}$/.test(q.type) || Number(q.type) > 255) throw badQuery('type은 0~255 사이의 정수여야 합니다.');
       type = Number(q.type);
     }
+    let idHash: string | null = null;
     if (q.idHash !== undefined) {
-      // 주소 줄에 넣는 해시는 16진수 소문자 64자 (5번 탭 2.1절)
-      if (!/^[0-9a-f]{64}$/.test(q.idHash)) throw new ApiError(400, "BAD_QUERY", "idHash는 16진수 소문자 64자여야 합니다.");
-      idHash = fromHex(q.idHash);
+      if (typeof q.idHash !== 'string' || !HEX64.test(q.idHash)) throw badQuery('idHash는 소문자 16진수 64자여야 합니다.');
+      idHash = q.idHash;
     }
-    const rows = await listCache.get(`${type ?? ""}:${q.idHash ?? ""}`, async () => {
-      const assets = await ctx.reader.find({ type, idHash });
-      const out: ReturnType<typeof listRow>[] = [];
-      for (const a of assets) {
-        const j = await ctx.reader.judge(a, { closed: false });
-        if (j) out.push(listRow(j.result));
+    const c = await chainConfig();
+    // 걸러 읽기 조건은 화면(서버가 꺼졌을 때)과 같은 @ppr/judge assetListFilters(P3 Task 5 리뷰)
+    const filters = assetListFilters({ assetType: type ?? undefined, idHash: idHash ?? undefined });
+    const accts = await judgeRpc.getProgramAccounts(c.program, { commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 0 }, filters }).send();
+    // 자산 하나의 판정이 실패해도 목록 전체를 500으로 만들지 않음: 그 자산은 빼고 서버 기록에 주소를 남김(P2 코드 리뷰 9).
+    // 모두 실패하면(체인 접속 문제일 수 있음) 빈 목록으로 답하지 않고 첫 오류를 그대로 던짐
+    let firstError: unknown = null;
+    const bodies = await mapLimit(accts.map((a) => a.pubkey), LIST_CONCURRENCY, async (asset) => {
+      try {
+        return await detail(asset);
+      } catch (e) {
+        firstError ??= e;
+        log(`[assets] 목록에서 뺀 자산 ${asset}: ${(e as Error)?.message ?? String(e)}`);
+        return null;
       }
-      return out;
     });
-    return { assets: rows.map((r) => ({ ...r, intro: introView(ctx.db, r.asset, null).intro })) };
+    if (bodies.length > 0 && bodies.every((b) => b === null)) throw firstError;
+    reply.header('content-type', 'application/json; charset=utf-8');
+    // 판정 글은 소개가 null인 채로 임시 저장되고, 자산마다 공개 소개만 합침(P4-10)
+    // 해지된 보유자의 자산은 목록에서 뺌(2판 M2 판정 listedInMarket). 식별값으로 찾는 물음(idHash)은 사실 확인이라 그대로 둠
+    return JSON.stringify(sortRows(bodies.filter((b): b is string => b !== null).map((b) => JSON.parse(b) as JudgeResultV2)
+      .filter((r) => idHash !== null || listedInMarket(r))
+      .map((r) => (deps.db ? { ...r, intro: publicIntro(deps.db, r.asset) } : r))));
   });
 
-  // API-03 ① 10초 안의 임시 저장 ② load로 읽고 judgeAsset ③ 5번 탭 3.4절의 형식 + intro (보유자가 표와 함께 부르면 비공개 소개와 introPublic)
-  app.get("/api/assets/:asset", async (req, reply) => {
-    const { asset } = req.params as { asset: string };
-    const wallet = ctx.auth.walletOf(req); // 표는 있어도 되고 없어도 됨
-    const j = isAddress(asset) ? await detailCache.get(asset, () => ctx.reader.judge(asset)) : null;
-    if (!j) throw new ApiError(404, "NOT_FOUND", "그 주소의 자산이 체인에 없습니다.");
-    const intro = introView(ctx.db, asset, wallet !== null && wallet === j.holder ? wallet : null);
-    // 판정기 출력의 글자를 그대로 두고 맨 끝에 intro를 붙인다 (열쇠 순서를 고정, TC-JDG-10)
-    reply.header("content-type", "application/json; charset=utf-8");
-    return JSON.stringify({ ...j.result, ...intro });
+  app.get('/api/assets/:address', async (req, reply) => {
+    limit(req.ip);
+    let asset: Address;
+    try { asset = address((req.params as { address: string }).address); } catch { throw new HttpError(400, 'BAD_ADDRESS', '자산 주소 형식이 맞지 않습니다.'); }
+    // 10초 안에 "없음"이었던 주소는 체인을 다시 읽지 않음(P2 코드 리뷰 1)
+    if (cache.isNotFound(asset)) throw notFound();
+    let body: string;
+    try {
+      body = await detail(asset);
+    } catch (e) {
+      // 7-1번 8.3절 API-03의 거부 code는 NOT_FOUND(D-45 고침, D-51)
+      if (e instanceof AssetNotFoundError) {
+        cache.markNotFound(asset);
+        throw notFound();
+      }
+      throw e;
+    }
+    reply.header('content-type', 'application/json; charset=utf-8');
+    if (!deps.db) return body;
+    // 임시 저장한 판정 글은 그대로 두고 답할 때만 소개를 합침(P4-09). intro는 마지막 열쇠 자리 그대로, 보유자에게만 그 뒤에 introPublic
+    const merged = JSON.parse(body) as Record<string, unknown>;
+    const wallet = optionalWallet(req);
+    // 소개 줄이 없고 표가 있으면 그 지갑이 보유자인지 체인에서 봄(보유자에게만 introPublic: null, 최종 검토 CR-4). 못 읽으면 누구나와 같은 답
+    let walletIsHolder = false;
+    if (wallet !== null && !hasIntroRow(deps.db, asset)) {
+      try {
+        walletIsHolder = (await readAssetHolder(rpc, (await chainConfig()).program, asset)) === wallet;
+      } catch (e) {
+        log(`[assets] 보유자 읽기 실패 ${asset}: ${(e as Error)?.message ?? String(e)}`);
+      }
+    }
+    Object.assign(merged, introFor(deps.db, asset, wallet, walletIsHolder));
+    return JSON.stringify(merged);
   });
 }

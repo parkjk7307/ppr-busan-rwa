@@ -1,8 +1,8 @@
 [package]
 name = "registry"
 version = "0.1.0"
-description = "실적증명 플랫폼 등록부 프로그램 (7-1번 탭 4절)"
-edition = "2021"
+description = "실적증명 등록부 프로그램 (7-1번 4절)"
+edition.workspace = true
 
 [lib]
 crate-type = ["cdylib", "lib"]
@@ -12,10 +12,18 @@ name = "registry"
 default = []
 cpi = ["no-entrypoint"]
 no-entrypoint = []
-no-idl = []
 no-log-ix-name = []
 idl-build = ["anchor-lang/idl-build"]
 anchor-debug = []
+custom-heap = []
+custom-panic = []
 
 [dependencies]
-anchor-lang = "=1.2.2"
+anchor-lang = { version = "=1.2.2", features = ["init-if-needed"] }
+solana-sha256-hasher = "=3.1.0"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
+
+[dev-dependencies]
+hex = "0.4"

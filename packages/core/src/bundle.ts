@@ -1,238 +1,237 @@
-// 7-1번 탭 15.1절 묶음 계산, 5번 탭 3.7절 증빙 묶음의 형식.
-// ZIP은 fflate의 zipSync/unzipSync를 압축 없이(level 0) 쓴다(7-1번 탭 2.2절). 브라우저와 Node에서 같은 코드가 돈다.
-import { getAddressEncoder } from "@solana/kit";
-import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
-import { docHash, fromHex, toHex } from "./hash";
-import { recordNonce } from "./nonce";
+/**
+ * 증빙 묶음 계산(5번 탭 3.7절, 7-1번 15.1절). 서버와 브라우저에서 같은 코드가 돈다(Node 전용 API 없음).
+ * 해시·고유 번호 계산은 여기서 하지 않는다: 호출하는 쪽이 docHash, recordNonce로 meta를 채운다.
+ */
+import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
+import { formatKst } from './time';
 
-/** 5번 탭 3.7절 manifest.json `entries`의 한 줄. 칸의 순서도 그 절의 예시와 같다. */
-export interface BundleEntryMeta {
-  /** 자산 주소 (base58) */
+export type BundleEntryMeta = {
   asset: string;
   item: number;
   commitmentVersion: number;
   period: number;
   amendSeq: number;
-  /** 서명자 공개키 (base58) */
   signer: string;
-  /** 고유 번호 (16진수 소문자 64자) */
+  /** 고유 번호, 16진수 소문자 64자 */
   nonce: string;
-  /** 소금 (16진수 소문자 64자) */
+  /** 소금, 16진수 소문자 64자 */
   salt: string;
   fileName: string;
   fileSize: number;
-  /** 원본 해시 (16진수 소문자 64자). 대조할 때는 믿지 않고 다시 계산한다(5번 탭 3.7절) */
+  /** 원본 해시, 16진수 소문자 64자(참고용. 대조할 때는 다시 계산함) */
   docHash: string;
-}
+};
 
-export interface BundleManifest {
-  format: "ppr-bundle";
-  version: 1;
-  entries: BundleEntryMeta[];
-}
+export type Manifest = { format: 'ppr-bundle'; version: 1; entries: BundleEntryMeta[] };
 
-/** buildBundle에 주는 한 건: meta와 원본 파일 바이트 */
-export interface BundleInput {
-  meta: BundleEntryMeta;
-  bytes: Uint8Array;
-}
+export type BundleErrorReason = 'not-zip' | 'format' | 'version' | 'missing-file' | 'too-large';
 
-export interface ParsedBundle {
-  manifest: BundleManifest;
-  /** nonce(16진수 64자) → 원본 바이트 */
-  files: Map<string, Uint8Array>;
-}
-
-/** 묶음의 형식이 틀렸을 때. 화면은 "읽을 수 없는 파일"로 보인다(5번 탭 3.7절). */
 export class BundleError extends Error {
-  /** mergeBundles에서 몇 번째(0부터) 묶음이 문제였는지. 화면이 그 파일 이름을 알리는 데 씀(7-1번 탭 15.2절) */
-  index?: number;
-  constructor(message: string, index?: number) {
-    super(message);
-    this.name = "BundleError";
-    if (index !== undefined) this.index = index;
+  reason: BundleErrorReason;
+  constructor(reason: BundleErrorReason, message?: string) {
+    super(message ?? reason);
+    this.name = 'BundleError';
+    this.reason = reason;
   }
 }
 
-const BUNDLE_FORMAT = "ppr-bundle";
-const BUNDLE_VERSION = 1;
-const MANIFEST = "manifest.json";
+const MANIFEST = 'manifest.json';
 const HEX64 = /^[0-9a-f]{64}$/;
-const addressEncoder = getAddressEncoder();
+const BASE58_ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+/** 문서에 원본 크기 상한이 없어 정한 값(D-78). 풀기 전에 ZIP 머리의 원래 크기로 막는다 */
+export const BUNDLE_MAX_FILE_BYTES = 200 * 1024 * 1024;
+export const BUNDLE_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+export type BundleLimits = { maxFileBytes: number; maxTotalBytes: number };
+const isUint = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const isHex64 = (v: unknown): v is string => typeof v === 'string' && HEX64.test(v);
+const isAddr = (v: unknown): v is string => typeof v === 'string' && BASE58_ADDR.test(v);
 
-/** 7-1번 탭 15.1절: 파일 이름의 `/`와 `\`는 `_`로 바꾼다 */
-function safeFileName(name: string): string {
-  return name.replace(/[/\\]/g, "_");
+function validMeta(e: unknown): e is BundleEntryMeta {
+  const m = e as Record<string, unknown> | null;
+  return !!m && typeof m === 'object' && isAddr(m.asset) && isAddr(m.signer)
+    && isUint(m.item) && isUint(m.commitmentVersion) && isUint(m.period) && isUint(m.amendSeq) && isUint(m.fileSize)
+    && isHex64(m.nonce) && isHex64(m.salt) && isHex64(m.docHash) && typeof m.fileName === 'string';
+}
+const WANTED = (name: string) => name === MANIFEST || name.startsWith('files/');
+// 1980-01-01 고정: 같은 입력이면 같은 바이트가 나오게 함
+const FIXED_MTIME = Date.UTC(1980, 0, 1, 12);
+
+function safeName(fileName: string): string {
+  return fileName.replace(/[/\\]/g, '_');
 }
 
-function filePath(nonce: string, fileName: string): string {
-  return `files/${nonce}/${safeFileName(fileName)}`;
+function filePath(meta: { nonce: string; fileName: string }): string {
+  return `files/${meta.nonce}/${safeName(meta.fileName)}`;
 }
 
-function isUint(v: unknown, max: number): v is number {
-  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max;
-}
-
-/** 한 줄의 칸 모양을 검사하고, 5번 탭 3.7절의 칸 순서로 다시 적는다. 모양이 틀리면 BundleError */
-function checkMeta(m: unknown, where: string): BundleEntryMeta {
-  if (typeof m !== "object" || m === null) throw new BundleError(`${where}: 건이 객체가 아님`);
-  const e = m as Record<string, unknown>;
-  for (const k of ["asset", "signer", "fileName"] as const) {
-    if (typeof e[k] !== "string" || e[k] === "") throw new BundleError(`${where}: ${k}가 글자가 아님`);
+export function buildBundle(entries: { meta: BundleEntryMeta; bytes: Uint8Array }[]): Uint8Array {
+  const manifest: Manifest = { format: 'ppr-bundle', version: 1, entries: entries.map((e) => e.meta) };
+  const tree: Record<string, Uint8Array> = { [MANIFEST]: strToU8(JSON.stringify(manifest)) };
+  for (const e of entries) {
+    if (!HEX64.test(e.meta.nonce)) throw new BundleError('format', `nonce 모양이 다릅니다: ${e.meta.nonce}`);
+    tree[filePath(e.meta)] = e.bytes;
   }
-  for (const k of ["nonce", "salt", "docHash"] as const) {
-    if (typeof e[k] !== "string" || !HEX64.test(e[k] as string)) throw new BundleError(`${where}: ${k}가 16진수 소문자 64자가 아님`);
-  }
-  // 크기는 5번 탭 3.1절 고유 번호의 재료와 같다: 항목 1, 판 1, 주기 4, 순번 1바이트
-  if (!isUint(e.item, 0xff)) throw new BundleError(`${where}: item이 틀림`);
-  if (!isUint(e.commitmentVersion, 0xff)) throw new BundleError(`${where}: commitmentVersion이 틀림`);
-  if (!isUint(e.period, 0xffffffff)) throw new BundleError(`${where}: period가 틀림`);
-  if (!isUint(e.amendSeq, 0xff)) throw new BundleError(`${where}: amendSeq가 틀림`);
-  if (!isUint(e.fileSize, Number.MAX_SAFE_INTEGER)) throw new BundleError(`${where}: fileSize가 틀림`);
-  return {
-    asset: e.asset as string,
-    item: e.item,
-    commitmentVersion: e.commitmentVersion,
-    period: e.period,
-    amendSeq: e.amendSeq,
-    signer: e.signer as string,
-    nonce: e.nonce as string,
-    salt: e.salt as string,
-    fileName: e.fileName as string,
-    fileSize: e.fileSize,
-    docHash: e.docHash as string,
-  };
+  return zipSync(tree, { level: 0, mtime: FIXED_MTIME });
 }
 
-function addressBytes(a: string, where: string, index?: number): Uint8Array {
+/** ZIP을 한도 안에서 풀고 manifest.json을 읽음(판 1·2 공통). 판 검사는 부르는 쪽 */
+function unzipManifest(bytes: Uint8Array, limits: BundleLimits): { o: { format?: unknown; version?: unknown; entries?: unknown }; tree: Record<string, Uint8Array> } {
+  // 1단계: 풀지 않고 ZIP 머리의 원래 크기만 모아 한도를 본다
+  let total = 0;
+  let tooLarge = false;
+  // 같은 이름의 항목이 둘이면 풀린 표에는 하나만 남아 사용자가 보는 것과 달라질 수 있으므로 받지 않음(D-159)
+  const seenNames = new Set<string>();
+  let duplicate = false;
   try {
-    return new Uint8Array(addressEncoder.encode(a as Parameters<typeof addressEncoder.encode>[0]));
-  } catch {
-    throw new BundleError(`${where}: 주소(base58)가 아님`, index);
-  }
-}
-
-/**
- * 한 건의 meta를 원본과 맞춰 본다. 묶음에 틀린 소금이 들어가면 체인의 해시를 영영 대조할 수 없으므로
- * 담기 전에 확인한다: nonce = recordNonce(재료), docHash = docHash(salt, 원본), fileSize = 원본 크기.
- * 맞지 않으면 BundleError. 파일 이름의 `/`, `\`는 `_`로 바꾼 meta를 돌려준다.
- */
-function checkInput({ meta, bytes }: BundleInput, where: string, index?: number): BundleEntryMeta {
-  const fail = (msg: string) => new BundleError(`${where}: ${msg}`, index);
-  let m: BundleEntryMeta;
-  try {
-    m = checkMeta(meta, where);
-  } catch (err) {
-    throw new BundleError((err as Error).message, index);
-  }
-  m.fileName = safeFileName(m.fileName);
-  if (m.fileSize !== bytes.length) throw fail("fileSize가 원본 크기와 다름");
-  const nonce = recordNonce(
-    addressBytes(m.asset, where, index), m.item, m.commitmentVersion, m.period, m.amendSeq,
-    addressBytes(m.signer, where, index),
-  );
-  if (toHex(nonce) !== m.nonce) throw fail("nonce가 재료로 계산한 값과 다름");
-  if (toHex(docHash(fromHex(m.salt), bytes)) !== m.docHash) throw fail("docHash가 소금과 원본으로 계산한 값과 다름");
-  return m;
-}
-
-/**
- * 7-1번 탭 15.1절 buildBundle. `manifest.json`과 `files/<nonce>/<fileName>`을 담은 ZIP의 바이트.
- * 건마다 checkInput으로 맞춰 보고, 한 묶음에 같은 nonce가 둘이면 BundleError.
- */
-export function buildBundle(entries: BundleInput[]): Uint8Array {
-  const metas: BundleEntryMeta[] = [];
-  const seen = new Set<string>();
-  entries.forEach((input, i) => {
-    const where = `${i + 1}번째 건`;
-    const m = checkInput(input, where);
-    if (seen.has(m.nonce)) throw new BundleError(`${where}: 같은 nonce가 이미 있음`);
-    seen.add(m.nonce);
-    metas.push(m);
-  });
-  const manifest: BundleManifest = { format: BUNDLE_FORMAT, version: BUNDLE_VERSION, entries: metas };
-  // manifest.json을 맨 앞에 넣는다(5번 탭 3.7절 "ZIP 맨 위의 manifest.json")
-  const zippable: Zippable = { [MANIFEST]: strToU8(JSON.stringify(manifest, null, 2)) };
-  entries.forEach(({ bytes }, i) => {
-    zippable[filePath(metas[i].nonce, metas[i].fileName)] = bytes;
-  });
-  return zipSync(zippable, { level: 0 });
-}
-
-/**
- * 7-1번 탭 15.1절 parseBundle. ZIP을 풀어 manifest와 nonce → 원본 바이트 표를 돌려준다.
- * `format`이 `ppr-bundle`이 아니거나 `version`이 1이 아니거나, 건에 해당하는 파일이 없으면 BundleError.
- * 원본 해시는 여기서 맞춰 보지 않는다. 바뀐 원본은 형식 오류가 아니라 대조에서 "불일치"로 드러나야 한다.
- */
-export function parseBundle(bytes: Uint8Array): ParsedBundle {
-  let raw: Record<string, Uint8Array>;
-  try {
-    raw = unzipSync(bytes);
-  } catch {
-    throw new BundleError("ZIP 파일이 아님");
-  }
-  const manifestBytes = raw[MANIFEST];
-  if (!manifestBytes) throw new BundleError("manifest.json이 없음");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(strFromU8(manifestBytes));
-  } catch {
-    throw new BundleError("manifest.json이 JSON이 아님");
-  }
-  if (typeof parsed !== "object" || parsed === null) throw new BundleError("manifest.json이 객체가 아님");
-  const p = parsed as Record<string, unknown>;
-  if (p.format !== BUNDLE_FORMAT) throw new BundleError("format이 ppr-bundle이 아님");
-  if (p.version !== BUNDLE_VERSION) throw new BundleError("version이 1이 아님");
-  if (!Array.isArray(p.entries)) throw new BundleError("entries가 목록이 아님");
-
-  const entries: BundleEntryMeta[] = [];
-  const files = new Map<string, Uint8Array>();
-  p.entries.forEach((e, i) => {
-    const where = `${i + 1}번째 건`;
-    const m = checkMeta(e, where);
-    if (files.has(m.nonce)) throw new BundleError(`${where}: 같은 nonce가 이미 있음`);
-    const file = raw[filePath(m.nonce, m.fileName)];
-    if (!file) throw new BundleError(`${where}: 원본 파일이 없음`);
-    files.set(m.nonce, file);
-    entries.push(m);
-  });
-  return { manifest: { format: BUNDLE_FORMAT, version: BUNDLE_VERSION, entries }, files };
-}
-
-/**
- * 7-1번 탭 15.1절 mergeBundles. 묶음마다 parseBundle로 푼 뒤 건을 이어 붙여 buildBundle.
- * 같은 nonce가 둘이면 먼저 온 것만 남긴다. 읽을 수 없는 묶음이나 meta와 원본이 맞지 않는 건(바뀐 원본 등)이
- * 섞이면 합치지 않고 BundleError를 던진다. `index`는 그 묶음의 차례(0부터)다.
- */
-export function mergeBundles(list: Uint8Array[]): Uint8Array {
-  const inputs: BundleInput[] = [];
-  const seen = new Set<string>();
-  list.forEach((bytes, i) => {
-    let parsed: ParsedBundle;
-    try {
-      parsed = parseBundle(bytes);
-    } catch (err) {
-      throw new BundleError(`${i + 1}번째 묶음: ${(err as Error).message}`, i);
-    }
-    parsed.manifest.entries.forEach((meta, j) => {
-      const input = { meta, bytes: parsed.files.get(meta.nonce)! };
-      checkInput(input, `${i + 1}번째 묶음의 ${j + 1}번째 건`, i);
-      if (seen.has(meta.nonce)) return;
-      seen.add(meta.nonce);
-      inputs.push(input);
+    unzipSync(bytes, {
+      filter: (f) => {
+        if (!WANTED(f.name)) return false;
+        if (seenNames.has(f.name)) duplicate = true;
+        seenNames.add(f.name);
+        total += f.originalSize;
+        if (f.originalSize > limits.maxFileBytes || total > limits.maxTotalBytes) tooLarge = true;
+        return false;
+      },
     });
-  });
-  return buildBundle(inputs);
+  } catch {
+    throw new BundleError('not-zip');
+  }
+  if (duplicate) throw new BundleError('format', '같은 이름의 항목이 두 번 있습니다');
+  if (tooLarge) throw new BundleError('too-large');
+  // 2단계: 필요한 것만 푼다. 이 단계의 실패는 ZIP이 아니라는 뜻이 아니므로 따로 구분한다
+  let tree: Record<string, Uint8Array>;
+  try {
+    tree = unzipSync(bytes, { filter: (f) => WANTED(f.name) });
+  } catch (e) {
+    if (e instanceof RangeError) throw new BundleError('too-large', '메모리를 할당하지 못했습니다');
+    throw new BundleError('not-zip');
+  }
+  const raw = tree[MANIFEST];
+  if (!raw) throw new BundleError('format', 'manifest.json이 없습니다');
+  let m: unknown;
+  try {
+    m = JSON.parse(strFromU8(raw));
+  } catch {
+    throw new BundleError('format', 'manifest.json을 읽을 수 없습니다');
+  }
+  const o = m as { format?: unknown; version?: unknown; entries?: unknown } | null;
+  if (!o || typeof o !== 'object' || o.format !== 'ppr-bundle') throw new BundleError('format');
+  return { o, tree };
 }
 
-/** 한국 시각(UTC+9, 서머타임 없음). 화면의 시각을 한국 시각으로 보이는 것(4번 탭 3.4절)에 맞춤 */
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+/** 건마다 모양을 보고 원본 파일을 고유 번호로 모음(같은 고유 번호 두 번은 받지 않음) */
+function collectFiles<M extends { nonce: string; fileName: string }>(entries: unknown, tree: Record<string, Uint8Array>, valid: (e: unknown) => e is M): Map<string, Uint8Array> {
+  if (!Array.isArray(entries)) throw new BundleError('format', 'entries가 목록이 아닙니다');
+  const files = new Map<string, Uint8Array>();
+  for (const e of entries) {
+    if (!valid(e)) throw new BundleError('format', '건의 모양이 다릅니다');
+    // 같은 고유 번호가 두 번이면 이름·소금과 바이트가 다른 건에서 올 수 있으므로 받지 않음(최종 검토 I-1, D-77 (3)을 바꿈)
+    if (files.has(e.nonce)) throw new BundleError('format', '같은 고유 번호가 두 번 있습니다');
+    const f = tree[filePath(e)];
+    if (!f) throw new BundleError('missing-file', `원본 파일이 없습니다: ${e.nonce}`);
+    files.set(e.nonce, f);
+  }
+  return files;
+}
 
-/** 7-1번 탭 15.1절: `ppr-bundle-<자산 주소 앞 8자>-<YYYYMMDD-HHmmss>.zip`. 시각은 한국 시각 */
-export function bundleFileName(asset: string, now: Date): string {
-  const t = new Date(now.getTime() + KST_OFFSET_MS);
-  const p = (n: number, w = 2) => String(n).padStart(w, "0");
-  const stamp = `${p(t.getUTCFullYear(), 4)}${p(t.getUTCMonth() + 1)}${p(t.getUTCDate())}`
-    + `-${p(t.getUTCHours())}${p(t.getUTCMinutes())}${p(t.getUTCSeconds())}`;
-  return `ppr-bundle-${asset.slice(0, 8)}-${stamp}.zip`;
+export function parseBundle(
+  bytes: Uint8Array,
+  limits: BundleLimits = { maxFileBytes: BUNDLE_MAX_FILE_BYTES, maxTotalBytes: BUNDLE_MAX_TOTAL_BYTES },
+): { manifest: Manifest; files: Map<string, Uint8Array> } {
+  const { o, tree } = unzipManifest(bytes, limits);
+  if (o.version !== 1) throw new BundleError('version');
+  const files = collectFiles(o.entries, tree, validMeta);
+  return { manifest: o as Manifest, files };
+}
+
+// ── 2판 꾸러미(2판 M1, ADR-0006 문서 모델) ─────────────────────────────────
+
+/** 2판 꾸러미의 건 하나. 고유 번호는 recordNonceV2(asset, docType, seq, correction, signer) */
+export type BundleEntryMetaV2 = {
+  asset: string;
+  docType: number;
+  seq: number;
+  correction: number;
+  signer: string;
+  /** 고유 번호, 16진수 소문자 64자 */
+  nonce: string;
+  /** 소금, 16진수 소문자 64자 */
+  salt: string;
+  fileName: string;
+  fileSize: number;
+  /** 원본 해시, 16진수 소문자 64자(참고용. 대조할 때는 다시 계산함) */
+  docHash: string;
+  /** 보유자가 고른 "어느 기간 문서인가요"(YYYY, YYYY-MM, 없으면 빈 글). 체인에 없는 값 */
+  period: string;
+};
+export type ManifestV2 = { format: 'ppr-bundle'; version: 2; entries: BundleEntryMetaV2[] };
+
+const PERIOD = /^(\d{4}(-(0[1-9]|1[0-2]))?)?$/;
+
+function validMetaV2(e: unknown): e is BundleEntryMetaV2 {
+  const m = e as Record<string, unknown> | null;
+  return !!m && typeof m === 'object' && isAddr(m.asset) && isAddr(m.signer)
+    && isUint(m.docType) && (m.docType as number) <= 0xffff && isUint(m.seq) && (m.seq as number) <= 0xffffffff
+    && isUint(m.correction) && (m.correction as number) <= 255 && isUint(m.fileSize)
+    && isHex64(m.nonce) && isHex64(m.salt) && isHex64(m.docHash) && typeof m.fileName === 'string'
+    && typeof m.period === 'string' && PERIOD.test(m.period);
+}
+
+export function buildBundleV2(entries: { meta: BundleEntryMetaV2; bytes: Uint8Array }[]): Uint8Array {
+  const manifest: ManifestV2 = { format: 'ppr-bundle', version: 2, entries: entries.map((e) => e.meta) };
+  const tree: Record<string, Uint8Array> = { [MANIFEST]: strToU8(JSON.stringify(manifest)) };
+  for (const e of entries) {
+    if (!HEX64.test(e.meta.nonce)) throw new BundleError('format', `nonce 모양이 다릅니다: ${e.meta.nonce}`);
+    tree[filePath(e.meta)] = e.bytes;
+  }
+  return zipSync(tree, { level: 0, mtime: FIXED_MTIME });
+}
+
+export function parseBundleV2(
+  bytes: Uint8Array,
+  limits: BundleLimits = { maxFileBytes: BUNDLE_MAX_FILE_BYTES, maxTotalBytes: BUNDLE_MAX_TOTAL_BYTES },
+): { manifest: ManifestV2; files: Map<string, Uint8Array> } {
+  const { o, tree } = unzipManifest(bytes, limits);
+  if (o.version !== 2) throw new BundleError('version');
+  const files = collectFiles(o.entries, tree, validMetaV2);
+  return { manifest: o as ManifestV2, files };
+}
+
+/** 같은 nonce가 둘이면 먼저 온 것만 남김 */
+export function mergeBundles(list: Uint8Array[]): Uint8Array {
+  const seen = new Set<string>();
+  const out: { meta: BundleEntryMeta; bytes: Uint8Array }[] = [];
+  for (const b of list) {
+    const { manifest, files } = parseBundle(b);
+    for (const meta of manifest.entries) {
+      if (seen.has(meta.nonce)) continue;
+      seen.add(meta.nonce);
+      out.push({ meta, bytes: files.get(meta.nonce)! });
+    }
+  }
+  return buildBundle(out);
+}
+
+/**
+ * 2판 꾸러미 여러 개를 하나로(2판 M2: 보유자가 전달함에 문서 여러 건을 한 번에 보냄). 차례대로 모으고 같은 고유 번호는 앞의 것 하나만.
+ * 꾸러미마다 parseBundleV2로 풀어 보므로 못 읽는 꾸러미(1판 포함)는 BundleError 그대로
+ */
+export function mergeBundlesV2(list: Uint8Array[]): Uint8Array {
+  const seen = new Set<string>();
+  const out: { meta: BundleEntryMetaV2; bytes: Uint8Array }[] = [];
+  for (const b of list) {
+    const { manifest, files } = parseBundleV2(b);
+    for (const meta of manifest.entries) {
+      if (seen.has(meta.nonce)) continue;
+      seen.add(meta.nonce);
+      out.push({ meta, bytes: files.get(meta.nonce)! });
+    }
+  }
+  return buildBundleV2(out);
+}
+
+/** `ppr-bundle-<자산 앞 8자>-<YYYYMMDD-HHmmss>.zip`, 시각은 한국 시각(P3-22) */
+export function bundleFileName(asset: string, nowUnixSec: number): string {
+  const [d, t] = formatKst(nowUnixSec).split(' ') as [string, string];
+  return `ppr-bundle-${asset.slice(0, 8)}-${d.replaceAll('-', '')}-${t.replaceAll(':', '')}.zip`;
 }

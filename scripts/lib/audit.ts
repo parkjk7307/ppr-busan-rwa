@@ -1,163 +1,123 @@
-// 전수 검사 스크립트(audit-chain, audit-server, audit-repo, W10-1)가 함께 쓰는 "바이트 안에서 값 찾기".
-// 찾는 값의 출처: 체인은 scripts/lib/demo-data.ts(한곳), 서버는 표시 문구 PPR-PLAINTEXT-CHECK(6번 탭 TC-ENC-05)와 파일 이름.
-import { createPrivateKey, createPublicKey } from "node:crypto";
-import { normalizeId } from "@ppr/core";
-import { DEMO_ASSETS, DEMO_HOLDERS, demoAmounts } from "./demo-data";
+/**
+ * audit:chain(TC-N-01)과 audit:server(TC-ENC-05, 7-3번 5-7)가 같이 쓰는 검색 부품. 순수 함수와 파일 읽기만 있고 체인에 닿지 않음.
+ * 검색은 글을 UTF-8 바이트로 바꿔 계정 자료(또는 파일) 바이트 안에서 그대로 찾음.
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import type { Address } from '@solana/kit';
+import { normalizeId } from '@ppr/core';
 
-export type Kind = "회사 이름" | "식별값" | "금액" | "표시 문구" | "파일 이름" | "묶음 흔적";
-/** text=true면 영문 대소문자를 가리지 않고 찾는다(bytes는 이미 소문자) */
-export interface Needle { kind: Kind; value: string; form: string; bytes: Buffer; text: boolean }
-export interface Found { needle: Needle; offset: number }
+export type Hit = { account: string; needle: string; offset: number };
 
-const utf8 = (s: string) => Buffer.from(s, "utf8");
-
-/** 영문만 소문자로. 한글 UTF-8 바이트는 0x80 이상이라 그대로 남는다 */
-export function asciiLower(b: Uint8Array): Buffer {
-  const out = Buffer.from(b);
-  for (let i = 0; i < out.length; i++) if (out[i] >= 0x41 && out[i] <= 0x5a) out[i] += 0x20;
-  return out;
-}
-
-/** 글자 값의 여러 꼴. 소문자로 같아지는 꼴은 한 번만 */
-export function textNeedles(kind: Kind, value: string, forms: [string, string][]): Needle[] {
-  const seen = new Set<string>();
-  const out: Needle[] = [];
-  for (const [form, s] of forms) {
-    const key = s.toLowerCase();
-    if (!s || seen.has(key)) continue;
-    seen.add(key);
-    out.push({ kind, value, form, bytes: asciiLower(utf8(s)), text: true });
+/** bytes 안에서 pat가 나오는 모든 자리 */
+function indexesOf(bytes: Uint8Array, pat: Uint8Array): number[] {
+  const out: number[] = [];
+  if (pat.length === 0 || pat.length > bytes.length) return out;
+  const first = pat[0]!;
+  outer: for (let i = bytes.indexOf(first); i >= 0 && i <= bytes.length - pat.length; i = bytes.indexOf(first, i + 1)) {
+    for (let j = 1; j < pat.length; j++) if (bytes[i + j] !== pat[j]) continue outer;
+    out.push(i);
   }
   return out;
 }
 
-/** 금액의 꼴: 숫자 글자, 쉼표 숫자 글자, u64·u32 정수(LE·BE) */
-export function amountNeedles(n: number): Needle[] {
-  const value = String(n);
-  const out: Needle[] = [
-    { kind: "금액", value, form: "숫자 글자", bytes: utf8(value), text: true },
-    { kind: "금액", value, form: "쉼표 숫자 글자", bytes: utf8(n.toLocaleString("en-US")), text: true },
+/** 계정마다 글마다 UTF-8 바이트가 나오는 자리. 빈 글은 찾지 않음 */
+export function findNeedles(accounts: { address: string; data: Uint8Array }[], needles: string[]): Hit[] {
+  const enc = new TextEncoder();
+  const pats = needles.filter((n) => n !== '').map((n) => ({ needle: n, bytes: enc.encode(n) }));
+  const hits: Hit[] = [];
+  for (const a of accounts) {
+    for (const p of pats) for (const offset of indexesOf(a.data, p.bytes)) hits.push({ account: a.address, needle: p.needle, offset });
+  }
+  return hits;
+}
+
+/** 시연 자료에서 체인에 있으면 안 되는 글: 보유자 이름, 식별값, 다듬은 식별값(normalizeId), 더한 글. 빈 글은 빼고 겹치면 한 번 */
+export function auditNeedles(seed: { issuers: Record<string, string>; assets: { rawId: string }[] }, extra: string[]): string[] {
+  const all = [
+    ...Object.values(seed.issuers),
+    ...seed.assets.flatMap((a) => [a.rawId, normalizeId(a.rawId)]),
+    ...extra,
   ];
-  const u64le = Buffer.alloc(8); u64le.writeBigUInt64LE(BigInt(n));
-  const u64be = Buffer.alloc(8); u64be.writeBigUInt64BE(BigInt(n));
-  out.push({ kind: "금액", value, form: "u64 LE", bytes: u64le, text: false });
-  out.push({ kind: "금액", value, form: "u64 BE", bytes: u64be, text: false });
-  if (n <= 0xffffffff) {
-    const u32le = Buffer.alloc(4); u32le.writeUInt32LE(n);
-    const u32be = Buffer.alloc(4); u32be.writeUInt32BE(n);
-    out.push({ kind: "금액", value, form: "u32 LE", bytes: u32le, text: false });
-    out.push({ kind: "금액", value, form: "u32 BE", bytes: u32be, text: false });
-  }
-  return out;
+  return [...new Set(all.filter((x) => x !== ''))];
 }
-
-/** TC-N-01: demo-data.ts의 회사 이름·식별값(입력 그대로, normalizeId, 공백 꼴)·금액을 바이트 꼴로 펼침 */
-export function buildChainNeedles(): Needle[] {
-  const out: Needle[] = [];
-  for (const h of DEMO_HOLDERS)
-    out.push(...textNeedles("회사 이름", h.name, [["그대로", h.name.trim()], ["공백 없앰", h.name.replace(/\s/g, "")]]));
-  for (const a of DEMO_ASSETS)
-    out.push(...textNeedles("식별값", a.rawId, [
-      ["입력 그대로", a.rawId],
-      ["다듬은 꼴(normalizeId)", normalizeId(a.rawId)],
-      ["붙임표를 공백으로", a.rawId.replace(/-/g, " ")],
-    ]));
-  for (const n of new Set(demoAmounts())) out.push(...amountNeedles(n));
-  return out;
-}
-
-/** 6번 탭 TC-ENC-05의 표시 문구 */
-export const PLAINTEXT_MARK = "PPR-PLAINTEXT-CHECK";
 
 /**
- * 글자 하나를 서버 저장물에서 찾을 꼴: UTF-8, UTF-16LE, base64(세 가지 정렬). 대소문자는 UTF-8 꼴에서만 무시.
- * base64는 본문이 base64로 오는 주소(API-04 등)에서 평문이 풀리지 않은 채 남는 경우를 잡기 위함
+ * 2판 시연 자료(2판 M3)에서 체인에 있으면 안 되는 글: 회사 이름, 이메일, 자산 이름(서버에만 두는 소개 칸), 식별값, 다듬은 식별값.
+ * seed 파일(2판 모양, 없거나 1판 모양이면 빈 것으로)을 먼저, 그다음 계획(seedPlanV2). 빈 글은 빼고 겹치면 한 번
  */
-export function stringNeedles(kind: Kind, value: string): Needle[] {
-  const out: Needle[] = [
-    { kind, value, form: "UTF-8", bytes: asciiLower(utf8(value)), text: true },
-    { kind, value, form: "UTF-16LE", bytes: Buffer.from(value, "utf16le"), text: false },
+export function auditNeedlesV2(
+  seed: { holders?: { company: string; email: string }[]; assets?: { name?: string; rawId: string }[] },
+  plan: { holders: { company: string; email: string; assets: { name: string; rawId: string }[] }[] },
+): string[] {
+  const asset = (a: { name?: string; rawId: string }) => [a.name ?? '', a.rawId, normalizeId(a.rawId)];
+  const all = [
+    ...(seed.holders ?? []).flatMap((h) => [h.company, h.email]),
+    ...(seed.assets ?? []).flatMap(asset),
+    ...plan.holders.flatMap((h) => [h.company, h.email, ...h.assets.flatMap(asset)]),
   ];
-  const raw = utf8(value);
-  for (let pad = 0; pad < 3; pad++) {
-    // base64 글자 i는 비트 [6i, 6i+6)을 담는다. 앞뒤 바이트와 상관없이 이 값의 비트로만 정해지는 글자만 씀
-    const enc = Buffer.concat([Buffer.alloc(pad), raw, Buffer.alloc(2)]).toString("base64");
-    const mid = enc.slice(Math.ceil((8 * pad) / 6), Math.floor((8 * (pad + raw.length)) / 6));
-    if (mid.length >= 8) out.push({ kind, value, form: `base64(정렬 ${pad})`, bytes: utf8(mid), text: false });
+  return [...new Set(all.filter((x) => x !== ''))];
+}
+
+/** `--needle 글`(여러 번)과 `--needle=글`. 값이 없으면 오류 */
+export function needlesFromArgs(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    let v: string | undefined;
+    if (a === '--needle') v = argv[++i];
+    else if (a.startsWith('--needle=')) v = a.slice('--needle='.length);
+    else continue;
+    if (v === undefined || v === '') throw new Error('--needle 뒤에 찾을 글이 있어야 함');
+    out.push(v);
   }
   return out;
 }
 
-/** 바이트 안에서 모든 값을 찾아 위치를 돌려줌 */
-export function findAll(data: Uint8Array, needles: Needle[]): Found[] {
-  const raw = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-  const lower = needles.some((n) => n.text) ? asciiLower(raw) : raw;
-  const out: Found[] = [];
-  for (const needle of needles) {
-    const hay = needle.text ? lower : raw;
-    for (let at = hay.indexOf(needle.bytes); at !== -1; at = hay.indexOf(needle.bytes, at + 1)) out.push({ needle, offset: at });
-  }
-  return out;
+/** 시험용 원본 deposit.csv의 금액 칸 값(머리 줄에서 이름에 amount가 든 칸, 둘째 줄의 값) */
+export function depositAmountOf(csv: string): string {
+  const [head, row] = csv.split(/\r?\n/);
+  const col = (head ?? '').split(',').findIndex((h) => /amount/i.test(h));
+  const v = col >= 0 ? (row ?? '').split(',')[col] : undefined;
+  if (!v) throw new Error('deposit.csv에서 금액 칸(amount)을 찾지 못함');
+  return v;
 }
 
-// ───────────── TC-N-02: 열쇠 모양 ─────────────
-
-const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
-
-/** 솔라나 열쇠 파일의 64바이트(앞 32 = 비밀 씨앗, 뒤 32 = 공개키)인가: 씨앗에서 만든 공개키가 뒤 32바이트와 같으면 참 */
-export function isSolanaSecretKey(b: Uint8Array): boolean {
-  if (b.length !== 64) return false;
-  try {
-    const priv = createPrivateKey({ key: Buffer.concat([ED25519_PKCS8_PREFIX, Buffer.from(b.subarray(0, 32))]), format: "der", type: "pkcs8" });
-    const pub = createPublicKey(priv).export({ format: "der", type: "spki" }).subarray(-32);
-    return pub.equals(Buffer.from(b.subarray(32)));
-  } catch {
-    return false;
-  }
+const memcmp = (offset: number, bytes: Address) => ({ memcmp: { offset: BigInt(offset), bytes, encoding: 'base58' as const } });
+/**
+ * 증명 규격 프로그램의 계정 가운데 우리 발급 권한(credential) 칸을 가진 것을 고르는 조건 둘(getProgramAccounts 한 번에 하나).
+ * 양식(Schema): 구분값 1 + credential(1바이트 자리). 기록(Attestation): 구분값 1 + nonce 32 + credential(33바이트 자리)(sas-lib 계정 형식)
+ */
+export function sasCredentialFilters(credential: Address) {
+  return [[memcmp(1, credential)], [memcmp(33, credential)]];
 }
 
-const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-export function base58Decode(s: string): Uint8Array | null {
-  let n = 0n;
-  for (const c of s) {
-    const v = B58.indexOf(c);
-    if (v < 0) return null;
-    n = n * 58n + BigInt(v);
-  }
-  const bytes: number[] = [];
-  while (n > 0n) { bytes.unshift(Number(n % 256n)); n /= 256n; }
-  for (const c of s) { if (c === "1") bytes.unshift(0); else break; }
-  return Uint8Array.from(bytes);
+/** 디렉터리 아래 모든 파일(하위 폴더까지, 이름 순) */
+function filesUnder(dir: string): string[] {
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .sort((x, y) => x.name.localeCompare(y.name))
+    .flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : e.isFile() ? [join(dir, e.name)] : []));
 }
-export function base58Encode(b: Uint8Array): string {
-  let n = 0n;
-  for (const x of b) n = n * 256n + BigInt(x);
-  let s = "";
-  while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; }
-  for (const x of b) { if (x === 0) s = "1" + s; else break; }
-  return s;
-}
-
-export interface KeyFinding { form: string; offset: number }
 
 /**
- * 글자 안에서 열쇠 모양을 찾음. 열쇠로 확인된 것만 돌려준다(서명 64바이트 같은 다른 값은 거름).
- * ① 0~255 숫자 64개의 배열 ② base58 86~88자 ③ 16진수 128자 — 셋 다 isSolanaSecretKey로 확인
- * ④ PEM 개인키 머리말("-----BEGIN ... PRIVATE KEY-----")은 그 자체로 찾음
+ * 중계 서버의 전달함 폴더(P4-17): HANDOFF_DIR이 있으면 그 값, 없으면 DB 파일 폴더 아래 handoffs.
+ * apps/relay/src/config.ts loadConfig의 handoffDir과 같은 규칙(scripts는 @ppr/relay에 기대지 않으므로 여기에 둠)
  */
-export function findKeyShapes(text: string): KeyFinding[] {
-  const out: KeyFinding[] = [];
-  for (const m of text.matchAll(/\[\s*(?:\d{1,3}\s*,\s*){63}\d{1,3}\s*,?\s*\]/g)) {
-    const nums = m[0].match(/\d{1,3}/g)!.map(Number);
-    if (nums.every((x) => x <= 255) && isSolanaSecretKey(Uint8Array.from(nums))) out.push({ form: "숫자 64개 배열", offset: m.index! });
-  }
-  for (const m of text.matchAll(/(?<![1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{86,88}(?![1-9A-HJ-NP-Za-km-z])/g)) {
-    const b = base58Decode(m[0]);
-    if (b && isSolanaSecretKey(b)) out.push({ form: "base58", offset: m.index! });
-  }
-  for (const m of text.matchAll(/(?<![0-9a-fA-F])[0-9a-fA-F]{128}(?![0-9a-fA-F])/g)) {
-    if (isSolanaSecretKey(Buffer.from(m[0], "hex"))) out.push({ form: "16진수", offset: m.index! });
-  }
-  for (const m of text.matchAll(/-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/g)) out.push({ form: "PEM 개인키", offset: m.index! });
-  return out;
+export function handoffDirFrom(env: NodeJS.ProcessEnv, dbPath: string): string {
+  return env.HANDOFF_DIR ? env.HANDOFF_DIR : join(dirname(dbPath), 'handoffs');
+}
+
+/**
+ * audit:server가 읽을 파일: 서버 DB와 그 -wal·-shm(있는 것만), 자료 폴더 아래 모든 파일, 더 읽을 폴더(전달함 폴더 등) 아래 모든 파일.
+ * 같은 파일은 한 번
+ */
+export function serverFiles(dbPath: string, dataDir: string, extraDirs: string[] = []): string[] {
+  const db = [dbPath, `${dbPath}-wal`, `${dbPath}-shm`].map((p) => resolve(p)).filter((p) => existsSync(p) && statSync(p).isFile());
+  return [...new Set([...db, ...filesUnder(resolve(dataDir)), ...extraDirs.flatMap((d) => filesUnder(resolve(d)))])];
+}
+
+/** 파일마다 글을 찾음(Hit.account = 파일 경로) */
+export function searchFiles(paths: string[], needles: string[]): Hit[] {
+  return findNeedles(paths.map((p) => ({ address: p, data: new Uint8Array(readFileSync(p)) })), needles);
 }

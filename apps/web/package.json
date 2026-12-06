@@ -1,23 +1,25 @@
 {
   "name": "@ppr/web",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
     "test": "vitest run",
-    "e2e": "playwright test -c e2e/demo.config.ts && node e2e/make-video.mjs",
-    "demo:video": "E2E_HUMAN=1 playwright test -c e2e/demo.config.ts && node e2e/make-video.mjs"
+    "typecheck": "tsc --noEmit -p .",
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@neaticons/react": "2.1.0",
+    "@ppr/chain": "workspace:*",
     "@ppr/core": "workspace:*",
     "@ppr/crypto": "workspace:*",
     "@ppr/judge": "workspace:*",
+    "@ppr/registry-client": "workspace:*",
     "@solana/kit": "5.5.1",
-    "@solana/react": "5.5.1",
-    "@wallet-standard/react": "1.0.3",
+    "@wallet-standard/app": "1.1.1",
     "next": "16.4.6",
     "pretendard": "1.3.9",
     "react": "19.3.1",
@@ -25,8 +27,13 @@
     "sas-lib": "1.0.10"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0",
+    "@playwright/test": "1.65.1",
+    "@ppr/relay": "workspace:*",
+    "@types/node": "26.6.11",
     "@types/react": "19.3.3",
-    "@types/react-dom": "19.3.0"
+    "@types/react-dom": "19.3.0",
+    "fake-indexeddb": "6.2.9",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }

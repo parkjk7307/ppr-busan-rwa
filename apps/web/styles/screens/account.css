@@ -1,0 +1,121 @@
+/*
+ * 이메일 로그인·가입 흐름·열쇠(2판 S1, ADR-0005). 색은 토큰(var)만. 한 칸 최대 520px, 가운데 정렬 없이 왼쪽에서 시작(다른 화면과 같은 틀).
+ * - 상태(검토 중·승인됨)는 글자 + 칸 모양: 검토 중 = 테두리 칸, 승인됨 = 채운 칸
+ */
+
+.account-page {
+  display: grid;
+  gap: 20px;
+  max-width: 520px;
+}
+
+.account-head {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.account-lead {
+  max-width: 56ch;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.account-form {
+  display: grid;
+  gap: 16px;
+}
+
+.account-sent {
+  font-size: var(--t-sub);
+  color: var(--ink-2);
+}
+
+.account-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-alt {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.field-hint {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+
+.code-input {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  letter-spacing: 0.3em;
+}
+
+/* 모의 코드: 점선 테두리 + "모의" 글(색만으로 나누지 않음) */
+.mock-code {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1.5px dashed var(--ink-3);
+  border-radius: var(--r-s);
+  background: var(--surface);
+}
+
+.mock-code-note {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.mock-code-value {
+  font-family: var(--font-mono);
+  font-size: var(--t-h3);
+  font-weight: var(--w-heading);
+  letter-spacing: 0.12em;
+}
+
+.mock-note {
+  justify-self: start;
+  padding: 6px 10px;
+  border: 1.5px dashed var(--ink-3);
+  border-radius: var(--r-s);
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--t-sub);
+}
+
+.kyc-state[data-state='pending'] .status-cell {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+
+.kyc-state[data-state='approved'] .status-cell {
+  background: var(--accent);
+}
+
+@media (pointer: coarse) {
+  .check-line input {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+/* 위쪽 틀의 이메일: 길면 말줄임(폰 첫 줄이 좁음) */
+.account-email {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

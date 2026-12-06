@@ -1,29 +1,36 @@
-pub mod change_commitment;
+pub mod accept_admin;
+pub mod create_record;
+pub mod create_schema;
 pub mod init_config;
+pub mod init_credential;
+pub mod link_asset;
+pub mod propose_admin;
 pub mod register_asset;
 pub mod register_issuer;
 pub mod revoke_issuer;
+pub mod set_schema;
 
-pub use change_commitment::*;
+pub use accept_admin::*;
+pub use create_record::*;
+pub use create_schema::*;
 pub use init_config::*;
+pub use init_credential::*;
+pub use link_asset::*;
+pub use propose_admin::*;
 pub use register_asset::*;
 pub use register_issuer::*;
 pub use revoke_issuer::*;
+pub use set_schema::*;
 
-use crate::errors::RegistryError;
-use crate::state::{Item, MAX_ITEMS};
 use anchor_lang::prelude::*;
 
-/// 4.2절 CH-04 ①~③, CH-05 ③: items가 1~4개, 모든 period_sec > 0, code가 1~8이고 겹치지 않음
-pub fn check_items(items: &[Item]) -> Result<[Item; MAX_ITEMS]> {
-    require!(!items.is_empty(), RegistryError::NoItems);
-    require!(items.len() <= MAX_ITEMS, RegistryError::TooManyItems);
-    require!(items.iter().all(|i| i.period_sec > 0), RegistryError::ZeroPeriod);
-    for (n, it) in items.iter().enumerate() {
-        require!((1..=8).contains(&it.code), RegistryError::InvalidItem);
-        require!(!items[..n].iter().any(|p| p.code == it.code), RegistryError::InvalidItem);
+use crate::state::IssuerV2;
+
+/// ["issuer2", holder] 자리의 계정을 읽는다. 등록부 소유의 IssuerV2가 아니면(없거나, 남이 돈만 보내 둔 시스템 계정 등) None
+pub fn read_issuer(acc: &AccountInfo) -> Option<IssuerV2> {
+    if acc.owner != &crate::ID || acc.data_is_empty() {
+        return None;
     }
-    let mut out = [Item::default(); MAX_ITEMS];
-    out[..items.len()].copy_from_slice(items);
-    Ok(out)
+    let data = acc.try_borrow_data().ok()?;
+    IssuerV2::try_deserialize(&mut &data[..]).ok()
 }

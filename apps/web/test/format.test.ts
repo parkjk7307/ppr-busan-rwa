@@ -1,23 +1,41 @@
-// 4번 탭 3.4절: 시각은 한국 시각으로 초까지, 주소와 해시는 앞 4자와 뒤 4자
-import { describe, expect, it } from "vitest";
-import { formatKst, formatPeriodSec, periodDays, shorten } from "@/lib/format";
+import { describe, it, expect } from 'vitest';
+import { shortAddr, formatKst, periodDays, explorerUrl } from '../lib/format';
+import { formatKst as coreFormatKst } from '@ppr/core';
 
-describe("화면 표기 (4번 탭 3.4절)", () => {
-  it("시각은 브라우저의 시간대와 상관없이 한국 시각(UTC+9)으로 초까지", () => {
-    expect(formatKst(0)).toBe("1970-01-01 09:00:00");
-    expect(formatKst(1764547200)).toBe("2025-12-01 09:00:00"); // 2025-12-01 00:00:00 UTC
-    expect(formatKst(1764547199 + 15 * 3600)).toBe("2025-12-01 23:59:59");
+describe('표시 규칙(4번 3.4절)', () => {
+  it('주소와 해시는 앞 4자 … 뒤 4자, 9자 이하는 그대로', () => {
+    expect(shortAddr('EhZLerfNeMqj4f6D47i28ajabeaunsgYU9MfDUcYTkey')).toBe('EhZL…Tkey');
+    expect(shortAddr('123456789')).toBe('123456789');
+    expect(shortAddr('1234567890')).toBe('1234…7890');
+    expect(shortAddr('')).toBe('');
   });
-  it("주소와 해시는 앞 4자 … 뒤 4자", () => {
-    expect(shorten("6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku")).toBe("6fHN…aNku");
-    expect(shorten("abcdefgh")).toBe("abcdefgh");
+
+  it('시각은 한국 시각 YYYY-MM-DD HH:mm:ss', () => {
+    expect(formatKst(1796187785)).toBe('2026-12-02 14:03:05');
+    expect(formatKst(0)).toBe('1970-01-01 09:00:00');
+    // 한국 시각으로 날짜가 넘어감
+    expect(formatKst(1796223599)).toBe('2026-12-02 23:59:59');
+    expect(formatKst(1796223600)).toBe('2026-12-03 00:00:00');
   });
-  it("실적 기간은 등록부터 계산 시각까지의 날 수(내림)", () => {
-    expect(periodDays(1000, 1000 + 86400 * 3 - 1)).toBe(2);
-    expect(periodDays(1000, 1000 + 86400 * 3)).toBe(3);
+
+  it('formatKst는 @ppr/core의 것을 다시 내보낸다(PF-10)', () => {
+    expect(formatKst).toBe(coreFormatKst);
   });
-  it("주기 길이는 체인의 값(초)을 함께 보임", () => {
-    expect(formatPeriodSec(60)).toBe("1분 (60초)");
-    expect(formatPeriodSec(45)).toBe("45초");
+
+  it('실적 기간 = floor((computedAt − registeredAt) / 86400)일(P3-23)', () => {
+    expect(periodDays(1796185821, 1796185821 + 3 * 86400 + 5)).toBe(3);
+    expect(periodDays(1796185821, 1796185821 + 86399)).toBe(0);
+    expect(periodDays(1796185821, 1796185821 + 86400)).toBe(1);
+    // 계산 시각이 등록보다 앞이면 0(음수 기간을 보이지 않음)
+    expect(periodDays(1796185821, 1796185800)).toBe(0);
+  });
+
+  it('탐색기 링크: 개발망과 시험용 체인(P3-10)', () => {
+    expect(explorerUrl('tx', 'abc', 'devnet')).toBe('https://explorer.solana.com/tx/abc?cluster=devnet');
+    expect(explorerUrl('address', 'abc', 'localnet', 'http://127.0.0.1:8899'))
+      .toBe('https://explorer.solana.com/address/abc?cluster=custom&customUrl=http%3A%2F%2F127.0.0.1%3A8899');
+    // 시험용 체인인데 주소를 주지 않으면 기본 주소
+    expect(explorerUrl('address', 'abc', 'localnet'))
+      .toBe('https://explorer.solana.com/address/abc?cluster=custom&customUrl=http%3A%2F%2F127.0.0.1%3A8899');
   });
 });

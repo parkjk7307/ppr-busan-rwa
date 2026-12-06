@@ -1,0 +1,625 @@
+/*
+ * 원본 맞춰 보기(D Task 5, 시안 3): SCR-03 오른쪽, SCR-09 꾸러미 맞춰 보기, 대조 확인서 인쇄. 색은 토큰(var)만.
+ * - 넣기 전: 질문 → 끌어다 놓는 칸(ui.css .drop) → 형식 안내 → 접힌 곳 → 자물쇠 줄 → "아직 원본을 받지 못했나요?"
+ * - 결과: 영수증 한 장(ui.css .receipt, DR-19). 안의 안내·까닭 목록은 상자 없이 글(카드 안 카드 금지). 아래 단추 둘
+ * - SCR-09: 모음 한 줄 + 안내 → 줄 목록(구분선) → 뜻 풀이 → 따로 모은 것
+ * - 대조 확인서는 화면에서 보이지 않고 인쇄할 때만 그 영역만(흰 종이, 먹색, 전체 주소·지문, Pretendard)
+ */
+
+/* ── SCR-03 오른쪽 ── */
+
+.verify-panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.verify-title {
+  margin: 0;
+  font-size: var(--t-sheet);
+  line-height: 1.35;
+  letter-spacing: var(--track-sheet);
+  font-weight: var(--w-display);
+  text-wrap: balance;
+}
+
+.verify-sub {
+  max-width: 46ch;
+  margin: -8px 0 0;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+
+.verify-panel:has(.verify-outcome-box) .verify-sub {
+  display: none;
+}
+
+.verify-pane {
+  display: grid;
+  gap: 14px;
+}
+
+.verify-nodoc {
+  margin: 0;
+  padding: 18px 20px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  font-weight: var(--w-medium);
+}
+
+/* 접힌 곳 "따로 넣기": 시안 .split처럼 글자 단추(카드 없음) */
+.verify-split.disclosure {
+  border-radius: 0;
+  background: none;
+}
+
+.verify-split > .disclosure-summary {
+  min-height: 44px;
+  padding: 0 2px;
+  color: var(--accent);
+  font-size: var(--t-sub);
+  font-weight: var(--w-button);
+}
+
+.verify-split > .disclosure-body {
+  padding: 4px 2px 8px;
+}
+
+.verify-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.verify-fields .field,
+.bv-asset .field {
+  gap: 6px;
+}
+
+.verify-fields .field-label,
+.bv-asset .field-label {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: var(--w-button);
+}
+
+.verify-fields .field input,
+.bv-asset .field input {
+  min-height: 50px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  font-size: 14.5px;
+}
+
+.verify-fields .field input[type='file'] {
+  padding: 8px 10px;
+}
+
+.verify-fields .field input:focus-visible,
+.bv-asset .field input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.verify-salt,
+.bv-asset-input {
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+}
+
+/* "아직 원본을 받지 못했나요?": 선 두른 줄 하나(시안 .no-file) */
+.no-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1.5px var(--line-2);
+  color: var(--ink);
+  font-size: var(--t-sub);
+  text-decoration: none;
+  transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-fast) ease;
+}
+
+.no-file b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: var(--w-button);
+}
+
+.no-file small {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.no-file > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.no-file:active {
+  transform: scale(0.96);
+}
+
+.verify-bundle-link {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-sub);
+}
+
+.verify-bundle-link a {
+  color: var(--accent);
+  font-weight: var(--w-button);
+  text-underline-offset: 3px;
+}
+
+.verify-bundle-link small {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+/* ── 영수증 안(DR-19): 결과 글, 안내, 까닭 목록. 모두 상자 없이 ── */
+
+/* 결과 글은 넣는 칸이 사라질 때 초점을 받는 자리(tabIndex -1, 누르는 것이 아님): 테두리를 그리지 않음 */
+.verify-outcome-box .receipt-word:focus {
+  outline: none;
+}
+
+.verify-outcome-box p {
+  margin: 0;
+}
+
+.verify-why h3 {
+  margin: 0 0 6px;
+  font-size: var(--t-h3);
+  letter-spacing: var(--track-h3);
+  font-weight: var(--w-heading);
+}
+
+.verify-why ul {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.65;
+}
+
+.verify-why li {
+  padding: 2px 0;
+}
+
+.verify-why p {
+  margin-top: 10px;
+  color: var(--ink-2);
+}
+
+.verify-acts {
+  display: grid;
+  gap: 8px;
+}
+
+@media (min-width: 560px) {
+  .verify-acts {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .bundle-verify .verify-acts {
+    grid-template-columns: auto;
+    justify-content: start;
+  }
+}
+
+@media (min-width: 960px) {
+  .verify-title {
+    font-size: var(--t-question);
+    letter-spacing: var(--track-question);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .no-file:hover {
+    background: var(--line-hover);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .no-file:active {
+    transform: none;
+  }
+}
+
+/* ── SCR-09 꾸러미 맞춰 보기 ── */
+
+.bundle-verify {
+  display: grid;
+  gap: 18px;
+  max-width: 720px;
+  padding-bottom: 24px;
+}
+
+.bv-head {
+  display: grid;
+  gap: 8px;
+}
+
+.bv-h1 {
+  margin: 0;
+  font-size: var(--t-record);
+  line-height: 1.3;
+  letter-spacing: var(--track-record);
+  font-weight: var(--w-display);
+  text-wrap: balance;
+}
+
+.bv-head .verify-sub {
+  margin: 0;
+}
+
+.bv-asset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.bv-asset .field {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.bv-asset .btn {
+  min-height: 50px;
+}
+
+.bv-asset-state p {
+  margin: 0;
+}
+
+.bv-result,
+.bv-aside {
+  display: grid;
+  gap: 12px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.bv-title {
+  margin: 0;
+  font-size: var(--t-h2);
+  letter-spacing: var(--track-h2);
+  font-weight: var(--w-heading);
+}
+
+/* 모음 한 줄: 결과 넷의 건수를 글로(퍼센트·막대 없음) */
+.bv-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  font-size: 14.5px;
+}
+
+.bv-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bv-sum .eq,
+.bv-row .eq {
+  width: 26px;
+  height: 26px;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.bv-sum .eq[data-same='true'],
+.bv-row .eq[data-same='true'] {
+  box-shadow: none;
+}
+
+.bv-sum .eq-glyph,
+.bv-row .eq-glyph {
+  width: 14px;
+  height: 14px;
+}
+
+.bv-sum .eq[data-same='unknown'],
+.bv-row .eq[data-same='unknown'] {
+  box-shadow: inset 0 0 0 1.5px var(--line-2);
+  color: var(--ink-2);
+}
+
+.bv-sum b {
+  font-weight: var(--w-heading);
+}
+
+.bv-result .bundle-verify-caveat {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  max-width: 60ch;
+  color: var(--ink);
+  font-size: var(--t-sub);
+  line-height: 1.6;
+}
+
+.bv-rows {
+  display: grid;
+  margin: 4px 0 0;
+  padding: 0 16px;
+  border-radius: 20px;
+  background: var(--surface);
+  list-style: none;
+}
+
+.bv-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 4px 12px;
+  padding: 14px 0;
+}
+
+.bv-row + .bv-row {
+  border-top: 1px solid var(--line);
+}
+
+.bv-row > .eq {
+  margin-top: 1px;
+}
+
+.bv-main,
+.bv-side {
+  min-width: 0;
+}
+
+.bv-side {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.bv-main p {
+  margin: 0;
+}
+
+.bv-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.bv-word {
+  font-weight: var(--w-heading);
+}
+
+.bv-period {
+  color: var(--accent);
+  font-weight: var(--w-medium);
+  text-underline-offset: 3px;
+}
+
+.bv-item {
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+}
+
+.bv-file {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: var(--t-sub);
+  overflow-wrap: anywhere;
+}
+
+.bv-time {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.bv-states {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.bv-legend {
+  margin: 0;
+  max-width: 64ch;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.bv-aside-list {
+  display: grid;
+  margin: 0;
+  padding: 0 16px;
+  border-radius: 20px;
+  background: var(--surface);
+  list-style: none;
+}
+
+.bv-aside-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 48px;
+  padding: 8px 0;
+  font-size: var(--t-sub);
+}
+
+.bv-aside-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 760px) {
+  .bv-h1 {
+    font-size: var(--t-hero);
+    letter-spacing: var(--track-hero);
+  }
+
+  .bv-row {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+  }
+
+  .bv-side {
+    grid-column: 3;
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+  }
+}
+
+/* ── 대조 확인서: 화면에서는 보이지 않음. 인쇄할 때만 이 영역만(7-1번 15.4절) ── */
+
+.certificate {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  body:has(> .certificate) {
+    padding: 0;
+    background: var(--surface);
+  }
+
+  body:has(> .certificate) > :not(.certificate) {
+    display: none !important;
+  }
+
+  .certificate {
+    display: block;
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 9.5pt;
+    line-height: 1.5;
+  }
+
+  .certificate h1 {
+    margin: 0 0 4mm;
+    font-size: 17pt;
+    letter-spacing: -0.02em;
+    font-weight: var(--w-display);
+  }
+
+  /* 모의 표시 줄: 페이지의 모의 띠는 인쇄에 나오지 않으므로 확인서 맨 위에(PF4-5). 점선 도장(DR-12) */
+  .certificate-mock {
+    display: inline-block;
+    margin: 0 0 4mm;
+    padding: 1.2mm 3mm;
+    border: 1.5px dashed var(--ink);
+    border-radius: 2mm;
+    font-weight: var(--w-heading);
+  }
+
+  .certificate-fields {
+    display: grid;
+    margin: 0 0 4mm;
+    border-top: 1.5px solid var(--ink);
+  }
+
+  .certificate-fields > div {
+    display: grid;
+    grid-template-columns: 34mm minmax(0, 1fr);
+    gap: 3mm;
+    padding: 1.6mm 0;
+    border-bottom: 1px solid var(--line-2);
+  }
+
+  .certificate-fields dt {
+    color: var(--ink-2);
+    font-weight: var(--w-medium);
+  }
+
+  .certificate-fields dd {
+    display: grid;
+    margin: 0;
+  }
+
+  .certificate-note {
+    color: var(--ink-2);
+    font-size: 8.5pt;
+  }
+
+  .certificate-mono {
+    font-family: var(--font-mono);
+    font-size: 8pt;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+  }
+
+  .certificate-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .certificate-table th,
+  .certificate-table td {
+    padding: 1.4mm 1.5mm;
+    border-bottom: 1px solid var(--line-2);
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  .certificate-table th {
+    border-bottom: 1.5px solid var(--ink);
+    color: var(--ink-2);
+    font-weight: var(--w-medium);
+  }
+
+  .certificate-table th:nth-child(1) { width: 24%; }
+  .certificate-table th:nth-child(2) { width: 7%; }
+  .certificate-table th:nth-child(3) { width: 6%; }
+  .certificate-table th:nth-child(4) { width: 14%; }
+  .certificate-table th:nth-child(5) { width: 12%; }
+  .certificate-table th:nth-child(6) { width: 27%; }
+  .certificate-table th:nth-child(7) { width: 10%; }
+
+  .certificate-table tr {
+    break-inside: avoid;
+  }
+
+  .certificate-result {
+    font-weight: var(--w-heading);
+  }
+
+  .certificate-totals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2mm 6mm;
+    margin: 4mm 0;
+  }
+
+  .certificate-totals dt {
+    font-weight: var(--w-heading);
+  }
+
+  .certificate-totals dd {
+    margin: 0;
+  }
+
+  .certificate-footer {
+    margin: 6mm 0 0;
+    padding-top: 3mm;
+    border-top: 1.5px solid var(--ink);
+    break-inside: avoid;
+  }
+}

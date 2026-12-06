@@ -1,10 +1,10 @@
 {
-  "program": "6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku",
-  "credential": "KUjsHqUK6hyCezggFsbdtGEKukUQGJVf1xKgVFuPre6",
-  "schemas": [
-    "ABQw1iewhuwHQhGdiv7zJwor4nDd8uHqSfutAr6s2jUV",
-    "9gjqft8ssjvx8RW5RSBKMkdNjQ6KkXkURm7YgrFJWDDx",
-    "5XtjJPnUrjxYvTUuZvtsaoDSMVdCpyftRJJT71uiBH6h"
-  ],
-  "config": "EBqv54HKMawDAooyqS4uktgTJUNiGBLjr4aZBj7BeV41"
+  "cluster": "devnet",
+  "program": "C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF",
+  "authority": "9iK7vcjkKQzAdaXtN8hZY6e9gEM8trpcYHKgzFMacBqR",
+  "attester": "6yLeUcHxuT4DDZh9LH7DcGuJs8t7LE1T4bCry4SnWYeM",
+  "credential": "DHdJHjiKuX66Qch73YwdYqnjmGV5ssK4axko595YVjAv",
+  "schema": "EAKGpudz82EnPshTwFU7x3KvvD5YqykAzSUqdr8qH3Pd",
+  "config": "G7GN6g9hQqSZbdvfV9B5m56s9bGXw6jzBYpxu3mLtmS6",
+  "feePayer": "HbCJDB7kvmy6Y6s2gRZxYQMhywz2cKskPjvj3EmTYZ1r"
 }

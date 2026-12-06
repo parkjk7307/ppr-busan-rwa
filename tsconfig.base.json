@@ -6,7 +6,7 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "resolveJsonModule": true,
-    "noEmit": true
+    "noEmit": true,
+    "lib": ["ES2022", "DOM"]
   }
 }

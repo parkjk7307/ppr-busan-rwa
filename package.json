@@ -2,35 +2,36 @@
   "name": "ppr",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@10.28.0",
+  "packageManager": "pnpm@12.25.1",
   "scripts": {
-    "test": "pnpm -r --if-present test",
-    "w0": "tsx scripts/w0-check.ts",
-    "keys:init": "tsx scripts/keys-init.ts",
-    "setup:chain": "tsx scripts/setup-chain.ts",
-    "seed": "tsx scripts/seed.ts",
-    "demo:upload": "tsx scripts/demo-upload.ts",
-    "audit:chain": "tsx scripts/audit-chain.ts",
-    "audit:server": "tsx scripts/audit-server.ts",
-    "audit:repo": "tsx scripts/audit-repo.ts",
-    "test:speed": "vitest run --config tests/vitest.speed.config.ts",
-    "e2e": "pnpm --filter @ppr/web e2e",
-    "demo:video": "pnpm --filter @ppr/web demo:video"
-  },
-  "devDependencies": {
-    "@types/node": "26.6.11",
-    "tsx": "4.23.15",
-    "typescript": "7.0.2",
-    "vitest": "5.1.2"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild"
-    ]
-  },
-  "dependencies": {
-    "@ppr/core": "workspace:*",
-    "@solana/kit": "5.5.1",
-    "sas-lib": "1.0.10"
+    "test": "pnpm -r --filter '!tests' test",
+    "typecheck": "pnpm -r typecheck",
+    "w0": "pnpm --filter scripts w0",
+    "keys:init": "pnpm --filter scripts keys:init",
+    "chain:local": "bash scripts/local-validator.sh",
+    "chain:local:legacy": "bash scripts/local-validator-legacy.sh",
+    "gen:client": "pnpm --filter scripts gen:client",
+    "build:program": "bash scripts/build-program.sh",
+    "test:chain": "bash scripts/test-chain.sh",
+    "setup:chain": "pnpm --filter scripts setup:chain",
+    "seed": "pnpm --filter scripts seed",
+    "demo:upload": "pnpm --filter scripts demo:upload",
+    "m1": "pnpm --filter scripts m1",
+    "read:speed": "pnpm --filter scripts read:speed",
+    "snapshot:sas": "pnpm --filter scripts snapshot:sas",
+    "holder:register": "pnpm --filter scripts holder:register",
+    "web:dev": "pnpm --filter @ppr/web dev",
+    "e2e": "bash scripts/e2e.sh",
+    "e2e:serve": "bash scripts/e2e.sh --serve",
+    "design:shots": "PPR_E2E_SHOTS=1 bash scripts/e2e.sh",
+    "demo:video": "bash scripts/demo-video.sh",
+    "relay:dev": "RPC_URL=${RPC_URL:-http://127.0.0.1:8899} FEE_PAYER_KEY_FILE=${FEE_PAYER_KEY_FILE:-$PWD/keys/fee-payer.json} ADDRESSES_FILE=${ADDRESSES_FILE:-$PWD/addresses.localnet.json} pnpm --filter @ppr/relay dev",
+    "audit:chain": "pnpm --filter scripts audit:chain",
+    "audit:server": "pnpm --filter scripts audit:server",
+    "audit:repo": "pnpm --filter scripts audit:repo",
+    "perf:detail": "pnpm --filter scripts perf:detail",
+    "e2e:perf": "PPR_E2E_PERF=1 bash scripts/e2e.sh --grep TC-N-03",
+    "holder:revoke": "pnpm --filter scripts holder:revoke",
+    "check:deployed": "pnpm --filter scripts check:deployed"
   }
 }

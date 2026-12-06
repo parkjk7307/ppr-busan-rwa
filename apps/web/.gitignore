@@ -1,6 +1,0 @@
-# Next.js가 만드는 것 (저장소에 올리지 않음)
-.next/
-out/
-next-env.d.ts
-test-results/
-playwright-report/

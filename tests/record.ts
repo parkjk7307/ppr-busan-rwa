@@ -1,269 +1,446 @@
-// 7-1번 탭 11절 tests/record.ts: TC-REC-01, 02, 03, 04, 06, TC-JDG-02의 체인 부분, TC-N-04.
-// 기록은 화면과 같은 길로 올린다: 보유자가 서명한 거래(수수료 납부자 = 중계 서버 주소)를 API-01(POST /api/relay)로 보내고,
-// 서버가 검사한 뒤 수수료 서명만 더해 체인에 보낸다(7-1번 탭 5.3절, 8.3절). 중계 서버는 이 시험 안에서 띄운다(apps/relay의 buildServer).
-// 주기는 5초(6번 탭 3.1절). 자산은 매번 새로 만든다(함께 쓰는 시험용 체인).
-// 보유자는 시험용 열쇠 holder-1·holder-2(keys/, 잔액 0)를 쓰고, 등록돼 있지 않을 때만 등록한다.
-// 시험마다 새 보유자를 등록하면 증명 규격의 서명자 목록이 끝없이 늘어, 목록 전체를 담는 등록 거래가 거래 크기 한도(1232바이트)를 넘기 때문이다.
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+/**
+ * 기록 올리기(CH-06, 2판 ADR-0006): 등록부의 create_record가 순번 규칙을 검사한 뒤 attester PDA 서명 CPI로 SAS에 올린다.
+ * 문서 모델: 기록 = (자산, 문서 종류 u16, 순번 u32, 정정 순번). 문서 카운터 ["doc", asset, doc_type]가 다음 순번을 가진다. 기한 검사는 없다.
+ * 자료 80바이트에 기록 시각(체인 시계)이 들어가고 RecordTime 계정은 없다. 발급 권한은 등록부 authority PDA 소유라 관리 열쇠도 기록을 닫지 못한다.
+ * 새 열쇠(generateKeyPairSigner)를 주로 쓰고, holder-1은 등록만 되어 있으면 되는 시험에만 쓴다.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, it, expect } from 'vitest';
+import { generateKeyPairSigner, getAddressDecoder, getAddressEncoder, getBase64Encoder, type Address, type KeyPairSigner, type Signature, type TransactionSigner } from '@solana/kit';
+import { SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS, getCloseAttestationInstruction, getCreateAttestationInstruction } from 'sas-lib';
 import {
-  appendTransactionMessageInstructions, createNoopSigner, createTransactionMessage, generateKeyPairSigner, getAddressDecoder,
-  getAddressEncoder, getBase64EncodedWireTransaction, getCompiledTransactionMessageDecoder, getTransactionDecoder,
-  partiallySignTransactionMessageWithSigners, pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
-  type Address, type Instruction, type KeyPairSigner, type Transaction,
-} from "@solana/kit";
+  ATTESTATION_ACCOUNT_SIZE_V2,
+  ATTESTATION_OFFSETS_V2,
+  EXPIRY_NONE,
+  RECORD_DATA_LEN_V2,
+  decodeRecordDataV2,
+  encodeRecordDataV2,
+  idHash,
+  recordNonceV2,
+  sha256,
+} from '@ppr/core';
 import {
-  SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS, deriveAttestationPda, fetchAttestation, fetchCredential, getCreateAttestationInstruction,
-} from "sas-lib";
-import {
-  EMPTY_HASH, RECORD_ACCOUNT, assetPda, decodeAsset, decodeIssuer, docHash, encodeRecordData, idHash, issuerPda, recordAttestationArgs,
-  recordNonce, registerAssetIx, toHex,
-} from "@ppr/core";
-// @ppr/judge는 저장소 맨 위 package.json의 의존성에 없어(고칠 권한 없음) 경로로 부른다. 같은 패키지의 같은 코드다
-import { judgeAsset, loadJudgeInput } from "../packages/judge/src/index";
-import { buildServer, type RelayServer } from "../apps/relay/src/server";
-import { chainReader } from "../apps/relay/src/assets";
-import { rpcSender } from "../apps/relay/src/relay";
-import { accountBytes, fund, key, newHolder, registerHolderIxs, rpc, send, setupChain, type Chain } from "./helpers";
+  REGISTRY_ERROR__INVALID_RECORD_DATA,
+  REGISTRY_ERROR__INVALID_SCHEMA,
+  REGISTRY_ERROR__ISSUER_REVOKED,
+  REGISTRY_ERROR__MISSING_PREVIOUS_RECORD,
+  REGISTRY_ERROR__NOT_HOLDER,
+  REGISTRY_ERROR__NOT_REGISTERED,
+  REGISTRY_ERROR__SEQ_MISMATCH,
+  REGISTRY_PROGRAM_ADDRESS,
+  asset2Pda,
+  docCounterPda,
+  fetchDocCounter,
+  fetchMaybeDocCounter,
+  getCreateRecordInstruction,
+  getRegisterAssetInstruction,
+  getRevokeIssuerInstruction,
+  issuer2Pda,
+} from '@ppr/registry-client';
+import { buildCreateRecordIxV2, recordAttestationV2 } from '../scripts/lib/records-v2';
+import { isAuthorizationRejection } from '../scripts/w0/fixture';
+import { COMMITMENT, SYSTEM_PROGRAM, chainClock, ctx, ensureIssuer, failureText, hasCode, setupLocal, transferIx, type LocalSetup, type TestCtx } from './helpers';
 
-/** 시험용 열쇠의 보유자. 서명자 목록에 없거나 해지됐으면 등록 (이름은 seed와 같음: scripts/lib/demo-data.ts) */
-async function registeredHolder(c: Chain, name: "holder-1" | "holder-2"): Promise<KeyPairSigner> {
-  const h = await key(name);
-  const listed = (await fetchCredential(rpc, c.credential)).data.authorizedSigners.includes(h.address);
-  const raw = await accountBytes(await issuerPda(c.program, h.address));
-  const active = raw !== null && decodeIssuer(raw).revokedAt === 0;
-  if (!listed || !active) {
-    if (raw !== null) throw new Error(`${name}이 해지된 상태라 다시 등록할 수 없음 (시험의 전제)`);
-    await send(c.admin, await registerHolderIxs(c, h.address, name === "holder-1" ? "모의 선사 A" : "모의 선사 B"));
-  }
-  return h;
+const cfg = { commitment: COMMITMENT };
+const SAS = SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS;
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const bytesOf = (a: Address) => new Uint8Array(getAddressEncoder().encode(a));
+const utf8 = (s: string) => new TextEncoder().encode(s);
+const slice = (b: Uint8Array, at: number, len: number) => Array.from(b.subarray(at, at + len));
+
+let n = 0;
+const freshId = (tag: string) => idHash(1, `REC-${tag}-${Date.now()}-${n++}`);
+const docHashOf = (tag: string) => sha256(utf8(`모의 증빙 ${tag}`));
+
+/** 새 보유자(등록됨)와 그 자산. 보증금은 feePayer가 냄 */
+async function freshHolderAsset(c: TestCtx, tag: string): Promise<{ holder: KeyPairSigner; asset: Address; issuer: Address }> {
+  const holder = await generateKeyPairSigner();
+  const issuer = await ensureIssuer(c, holder.address);
+  const asset = await newAsset(c, holder, tag);
+  return { holder, asset, issuer };
 }
 
-const PERIOD_SEC = 5;
-/** 증명 규격 프로그램의 오류 SignerNotAuthorized의 번호 (program/src/error.rs의 차례, 0부터) */
-const SAS_SIGNER_NOT_AUTHORIZED = 5;
-const addrBytes = (a: Address) => Uint8Array.from(getAddressEncoder().encode(a));
-const asAddr = (b: Uint8Array) => getAddressDecoder().decode(b);
+async function newAsset(c: TestCtx, holder: KeyPairSigner, tag: string): Promise<Address> {
+  const hash = freshId(tag);
+  const asset = await asset2Pda(holder.address, hash);
+  await c.sendIx([getRegisterAssetInstruction({ holder, payer: c.feePayer, issuer: await issuer2Pda(holder.address), asset, assetType: 1, idHash: hash })], [holder]);
+  return asset;
+}
 
-interface Relay { app: RelayServer; server: KeyPairSigner }
+type Rec = { holder: KeyPairSigner; asset: Address; docType?: number; seq?: number; correction?: number; reason?: number; docHash?: Uint8Array; schema?: Address; payer?: TransactionSigner };
 
-/** 중계 서버를 띄움. 수수료용 열쇠는 새로 만들어 이 시험만 씀(잔액 차이를 다른 시험과 섞지 않기 위해) */
-async function startRelay(c: Chain): Promise<Relay> {
-  const server = await generateKeyPairSigner();
-  await fund(server);
-  const app = await buildServer({
-    dataDir: mkdtempSync(join(tmpdir(), "ppr-relay-chain-")), feePayer: server, registry: c.program,
-    reader: chainReader(rpc, c.program), sender: rpcSender(rpc), cleanupTimer: false, logToStdout: false,
+function rec(c: TestCtx, s: LocalSetup, r: Rec) {
+  return buildCreateRecordIxV2({
+    holder: r.holder,
+    payer: r.payer ?? c.feePayer,
+    asset: r.asset,
+    credential: s.credential,
+    schema: r.schema ?? s.schema,
+    docType: r.docType ?? 1,
+    seq: r.seq ?? 0,
+    correction: r.correction ?? 0,
+    reason: r.reason ?? ((r.correction ?? 0) > 0 ? 1 : 0),
+    docHash: r.docHash ?? docHashOf(`${r.asset}-${r.docType ?? 1}-${r.seq ?? 0}-${r.correction ?? 0}`),
   });
-  return { app, server };
 }
 
-/** 화면처럼: 수수료 납부자는 서버 주소만, 서명은 보유자만 한 거래를 API-01로 보냄 */
-async function viaRelay(r: Relay, ixs: Instruction[]): Promise<{ status: number; body: Record<string, unknown>; tx: Transaction }> {
-  const { value: bh } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
-  const msg = pipe(
-    createTransactionMessage({ version: 0 }),
-    (m) => setTransactionMessageFeePayer(r.server.address, m),
-    (m) => setTransactionMessageLifetimeUsingBlockhash(bh, m),
-    (m) => appendTransactionMessageInstructions(ixs, m),
-  );
-  const tx = (await partiallySignTransactionMessageWithSigners(msg)) as unknown as Transaction;
-  const res = await r.app.inject({ method: "POST", url: "/api/relay",
-    payload: { transaction: getBase64EncodedWireTransaction(tx as Parameters<typeof getBase64EncodedWireTransaction>[0]) } });
-  return { status: res.statusCode, body: res.json(), tx };
-}
+const send = (c: TestCtx, ix: Parameters<TestCtx['sendIx']>[0][number], holder: KeyPairSigner): Promise<Signature> => c.sendIx([ix], [holder]);
 
-/** CH-04 자산 등록을 API-01로 (payer = 서버) */
-async function registerAssetViaRelay(c: Chain, r: Relay, holder: KeyPairSigner, raw: string, periodSec = PERIOD_SEC) {
-  const id = idHash(1, raw);
-  const asset = await assetPda(c.program, holder.address, id);
-  const res = await viaRelay(r, [registerAssetIx({ programId: c.program, holder, payer: r.server.address, asset, assetType: 1, idHash: id, items: [{ code: 1, periodSec }] })]);
-  if (res.status !== 200) throw new Error(`자산 등록 실패: ${JSON.stringify(res.body)}`);
-  const a = decodeAsset((await accountBytes(asset))!);
-  return { asset, id, registeredAt: a.registeredAt, signature: res.body.signature as string };
+async function accountBytes(c: TestCtx, a: Address): Promise<Uint8Array | null> {
+  const info = await c.rpc.getAccountInfo(a, { encoding: 'base64', commitment: COMMITMENT }).send();
+  return info.value ? new Uint8Array(Buffer.from(info.value.data[0], 'base64')) : null;
 }
-
-/** CH-06 기록 올리기 명령 (7-1번 탭 5.3절의 1~6번). payer는 서버 주소만. 인자는 화면·스크립트와 같은 core의 recordAttestationArgs */
-async function recordIx(c: Chain, r: Relay, signer: KeyPairSigner, asset: Address, p: { period: number; correction?: number; doc?: Uint8Array; reason?: number }) {
-  const correction = p.correction ?? 0;
-  const { nonce, nonceAddress, credential, schema, data, expiry } = recordAttestationArgs({
-    credential: c.credential, schemas: c.schemas, asset, item: 1, version: 0, period: p.period, correction, signer: signer.address,
-    docHash: p.doc ?? EMPTY_HASH, reason: p.reason ?? 0,
-  });
-  // 고유 번호와 자료가 7-1번 탭 3.2절의 계산 그대로인지 (core 함수가 다른 값을 내면 여기서 드러남)
-  expect(toHex(nonce)).toBe(toHex(recordNonce(addrBytes(asset), 1, 0, p.period, correction, addrBytes(signer.address))));
-  expect(toHex(data)).toBe(toHex(encodeRecordData({ asset: addrBytes(asset), version: 0, period: p.period, correction, docHash: p.doc ?? EMPTY_HASH, reason: p.reason ?? 0 })));
-  const [attestation] = await deriveAttestationPda({ credential, schema, nonce: nonceAddress });
-  const ix = getCreateAttestationInstruction({
-    payer: createNoopSigner(r.server.address), authority: signer, credential, schema, attestation, nonce: nonceAddress, data, expiry,
-  });
-  return { ix, attestation, data, nonce };
-}
-
-/** 체인 시계(블록 시각)가 t를 넘을 때까지 기다림 */
-async function waitBlockTime(t: number) {
-  for (let i = 0; i < 120; i++) {
-    const slot = await rpc.getSlot({ commitment: "confirmed" }).send();
-    const bt = await rpc.getBlockTime(slot).send();
-    if (bt !== null && Number(bt) > t) return;
-    await new Promise((res) => setTimeout(res, 500));
-  }
-  throw new Error(`블록 시각이 ${t}를 넘지 않음`);
-}
-
-const balance = async (a: Address) => (await rpc.getBalance(a, { commitment: "confirmed" }).send()).value;
-const salted = (text: string) => {
-  const salt = globalThis.crypto.getRandomValues(new Uint8Array(32));
-  return docHash(salt, new TextEncoder().encode(text));
+const balance = async (c: TestCtx, a: Address) => (await c.rpc.getBalance(a, cfg).send()).value;
+const nextSeqOf = async (c: TestCtx, asset: Address, docType = 1) => {
+  const m = await fetchMaybeDocCounter(c.rpc, await docCounterPda(asset, docType), cfg);
+  return m.exists ? m.data.nextSeq : null;
 };
 
-describe("2.3 기록 (API-01을 거쳐 올림)", () => {
-  let c: Chain;
-  let r: Relay;
-  let holder: KeyPairSigner;
-  let asset: Address;
-  let first: Awaited<ReturnType<typeof recordIx>>;
-  let firstBytes: Uint8Array;
-  let doc0: Uint8Array;
+async function failure(p: Promise<unknown>): Promise<unknown> {
+  try {
+    await p;
+  } catch (e) {
+    return e;
+  }
+  throw new Error('거래가 실패해야 하는데 성공함');
+}
 
-  beforeAll(async () => {
-    c = await setupChain();
-    r = await startRelay(c);
-    holder = await registeredHolder(c, "holder-1"); // 잔액 0인 등록된 보유자
-    ({ asset } = await registerAssetViaRelay(c, r, holder, `REC-${Date.now()}-${Math.random()}`));
-    const a = decodeAsset((await accountBytes(asset))!);
-    await waitBlockTime(a.registeredAt + PERIOD_SEC); // 0번 주기가 끝날 때까지
-  });
-  afterAll(async () => { await r?.app.close(); });
+/** 첫 기록 시험이 만든 기록. 닫기 시험이 다시 씀 */
+let first: { attestation: Address; bytes: Uint8Array } | undefined;
 
-  it("TC-REC-01 등록된 보유자가 끝난 주기의 기록을 올림: 기록이 생기고 내용이 보낸 값과 같고 올린 사람이 그 보유자", async () => {
-    doc0 = salted("원본 0번 주기");
-    first = await recordIx(c, r, holder, asset, { period: 0, doc: doc0 });
-    const res = await viaRelay(r, [first.ix]);
-    expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(typeof res.body.signature).toBe("string");
-    const att = await fetchAttestation(rpc, first.attestation);
-    expect(att.data.signer).toBe(holder.address);
-    expect(att.data.credential).toBe(c.credential);
-    expect(att.data.schema).toBe(c.schemas[0]);
-    expect(att.data.nonce).toBe(asAddr(first.nonce));
-    expect(toHex(Uint8Array.from(att.data.data))).toBe(toHex(first.data));
-    firstBytes = (await accountBytes(first.attestation))!;
-  });
+describe('create_record 순번 규칙(ADR-0006 결정 2)', () => {
+  it('create_record: 첫 기록 seq 0 — nonce·자료가 @ppr/core와 같고 서명자 칸은 attester PDA, 문서 카운터가 생겨 다음 순번 1', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'first');
+    expect(await nextSeqOf(c, asset)).toBeNull();
+    const r = await rec(c, s, { holder, asset, docType: 1, seq: 0 });
+    await send(c, r.ix, holder);
 
-  it("TC-REC-02 같은 보유자가 같은 자산·항목·주기로 다시 올리면 실패하고 첫 기록은 바뀌지 않음", async () => {
-    const again = await recordIx(c, r, holder, asset, { period: 0, doc: salted("다른 원본") });
-    expect(again.attestation).toBe(first.attestation); // 같은 고유 번호 → 같은 주소
-    const res = await viaRelay(r, [again.ix]);
-    expect(res.status).toBe(422);
-    expect(res.body.code).toBe("CHAIN_REJECTED");
-    // 거부의 이유가 "그 기록 주소의 계정이 이미 있음"인지 확인 (아무 거부나 통과시키지 않음)
-    expect(JSON.stringify(res.body)).toMatch(new RegExp(`account Address \\{ address: ${first.attestation}, base: None \\} already in use`));
-    expect(Buffer.from((await accountBytes(first.attestation))!).equals(Buffer.from(firstBytes))).toBe(true);
+    const b = (await accountBytes(c, r.attestation))!;
+    expect(b).not.toBeNull();
+    expect(b.length).toBe(ATTESTATION_ACCOUNT_SIZE_V2);
+    expect(slice(b, ATTESTATION_OFFSETS_V2.nonce, 32)).toEqual(Array.from(recordNonceV2(bytesOf(asset), 1, 0, 0, bytesOf(holder.address))));
+    expect(slice(b, ATTESTATION_OFFSETS_V2.credential, 32)).toEqual(Array.from(bytesOf(s.credential)));
+    expect(slice(b, ATTESTATION_OFFSETS_V2.schema, 32)).toEqual(Array.from(bytesOf(s.schema)));
+    expect(slice(b, ATTESTATION_OFFSETS_V2.signer, 32)).toEqual(Array.from(bytesOf(c.attester)));
+    expect(new DataView(b.buffer, b.byteOffset).getBigInt64(ATTESTATION_OFFSETS_V2.expiry, true)).toBe(BigInt(EXPIRY_NONE));
+    const counter = await fetchDocCounter(c.rpc, r.docCounter, cfg);
+    expect(counter.data).toMatchObject({ asset, docType: 1, nextSeq: 1, schema: s.schema });
+    first = { attestation: r.attestation, bytes: b };
   });
 
-  it("TC-REC-03 등록되지 않은 사람이 기록을 올리면 실패하고 기록이 생기지 않음", async () => {
-    const stranger = await newHolder();
-    const x = await recordIx(c, r, stranger, asset, { period: 0 });
-    const res = await viaRelay(r, [x.ix]);
-    expect(res.status).toBe(422);
-    expect(res.body.code).toBe("CHAIN_REJECTED");
-    // 거부의 이유가 증명 규격의 SignerNotAuthorized(오류 번호 5, "The signer is not one of the Credential's authorized signers")인지 확인.
-    // 번호는 증명 규격 프로그램 소스(program/src/error.rs, 0부터 셈)의 차례이고 시험용 체인에서 실제로 나온 값과 같다
-    expect(res.body.err, JSON.stringify(res.body)).toMatchObject({ code: SAS_SIGNER_NOT_AUTHORIZED, index: 0 });
-    expect(res.body.logs).toContain(`Program ${SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS} failed: custom program error: 0x${SAS_SIGNER_NOT_AUTHORIZED.toString(16)}`);
-    expect(await accountBytes(x.attestation)).toBeNull();
+  it('seq 건너뛰기 거부(SeqMismatch 6016): 카운터가 없을 때 seq 1, 카운터가 1일 때 seq 2. 기록·카운터는 그대로', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'skip');
+    const skip1 = await rec(c, s, { holder, asset, seq: 1 });
+    expect(hasCode(await failureText(send(c, skip1.ix, holder)), REGISTRY_ERROR__SEQ_MISMATCH)).toBe(true);
+    expect(await accountBytes(c, skip1.attestation)).toBeNull();
+    expect(await nextSeqOf(c, asset), '거부되면 카운터도 남지 않음').toBeNull();
+    await send(c, (await rec(c, s, { holder, asset, seq: 0 })).ix, holder);
+    const skip2 = await rec(c, s, { holder, asset, seq: 2 });
+    expect(hasCode(await failureText(send(c, skip2.ix, holder)), REGISTRY_ERROR__SEQ_MISMATCH)).toBe(true);
+    expect(await accountBytes(c, skip2.attestation)).toBeNull();
+    expect(await nextSeqOf(c, asset)).toBe(1);
   });
 
-  it("TC-REC-04, TC-N-04 잔액 0인 보유자가 서명하고 서버를 거쳐 올림: 올린 사람은 보유자, 수수료와 보증금은 서버. 서버는 거래 내용을 바꾸지 않음", async () => {
-    const a = decodeAsset((await accountBytes(asset))!);
-    await waitBlockTime(a.registeredAt + 2 * PERIOD_SEC); // 1번 주기가 끝날 때까지
-    const holderBefore = await balance(holder.address);
-    const serverBefore = await balance(r.server.address);
-    expect(holderBefore, "holder-1의 잔액이 0이어야 함 (TC-REC-04의 전제)").toBe(0n);
-    const x = await recordIx(c, r, holder, asset, { period: 1 });
-    const res = await viaRelay(r, [x.ix]);
-    expect(res.status, JSON.stringify(res.body)).toBe(200);
-    const sig = res.body.signature as string;
-
-    expect(await balance(holder.address)).toBe(0n);
-    const att = await fetchAttestation(rpc, x.attestation);
-    expect(att.data.signer).toBe(holder.address);
-
-    // 체인에 올라간 거래: 수수료 납부자 = 서버, 메시지 바이트 = 보유자가 서명한 그대로
-    const onChain = await rpc.getTransaction(sig as never, { commitment: "confirmed", maxSupportedTransactionVersion: 0, encoding: "base64" }).send();
-    const wire = Uint8Array.from(Buffer.from((onChain!.transaction as unknown as [string])[0], "base64"));
-    const landed = getTransactionDecoder().decode(wire);
-    expect(Buffer.from(landed.messageBytes).equals(Buffer.from(res.tx.messageBytes))).toBe(true);
-    expect(getCompiledTransactionMessageDecoder().decode(landed.messageBytes).staticAccounts[0]).toBe(r.server.address);
-    expect(Buffer.from(landed.signatures[holder.address]!).equals(Buffer.from(res.tx.signatures[holder.address]!))).toBe(true);
-
-    // TC-N-04: 기록 1건의 보증금 = 서버 잔액 차이 − 거래 수수료. 0.003 SOL 이하, 계정 크기 244
-    const fee = BigInt(onChain!.meta!.fee);
-    const deposit = serverBefore - (await balance(r.server.address)) - fee;
-    const size = (await accountBytes(x.attestation))!.length;
-    console.log(`TC-N-04 기록 계정 ${size}바이트, 보증금 ${deposit} lamports (${Number(deposit) / 1e9} SOL), 거래 수수료 ${fee} lamports`);
-    expect(size).toBe(RECORD_ACCOUNT.size);
-    expect(deposit).toBeGreaterThan(0n);
-    expect(deposit).toBeLessThanOrEqual(3_000_000n);
+  it('순번 경쟁: 같은 seq 두 번째 거부 — 두 탭이 같은 순번으로 동시에 보내면 하나만 남고 다른 하나는 SeqMismatch, 다음 순번은 1', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'race');
+    const a = await rec(c, s, { holder, asset, seq: 0, docHash: docHashOf('race-A') });
+    const b = await rec(c, s, { holder, asset, seq: 0, docHash: docHashOf('race-B') });
+    expect(a.attestation).toBe(b.attestation);
+    const results = await Promise.allSettled([send(c, a.ix, holder), send(c, b.ix, holder)]);
+    const ok = results.filter((r) => r.status === 'fulfilled');
+    const bad = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(ok).toHaveLength(1);
+    expect(bad).toHaveLength(1);
+    expect(hasCode(await failureText(Promise.reject(bad[0]!.reason)), REGISTRY_ERROR__SEQ_MISMATCH)).toBe(true);
+    expect(await nextSeqOf(c, asset)).toBe(1);
+    const winner = results[0]!.status === 'fulfilled' ? 'race-A' : 'race-B';
+    const data = decodeRecordDataV2((await accountBytes(c, a.attestation))!.subarray(ATTESTATION_OFFSETS_V2.data, ATTESTATION_OFFSETS_V2.data + RECORD_DATA_LEN_V2));
+    expect(Array.from(data.docHash)).toEqual(Array.from(docHashOf(winner)));
+    // 다시 읽은 다음 순번으로는 받음
+    await send(c, (await rec(c, s, { holder, asset, seq: 1, docHash: docHashOf('race-retry') })).ix, holder);
+    expect(await nextSeqOf(c, asset)).toBe(2);
   });
 
-  it("TC-REC-06 정정 기록: 다른 원본으로 정정하면 새 기록이 생기고 원래 기록은 남음. 조회(API-03)는 정정 기록의 값과 정정 표시", async () => {
-    const doc1 = salted("바로잡은 원본 0번 주기");
-    const fix = await recordIx(c, r, holder, asset, { period: 0, correction: 1, doc: doc1, reason: 2 });
-    expect(fix.attestation).not.toBe(first.attestation);
-    const res = await viaRelay(r, [fix.ix]);
-    expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(Buffer.from((await accountBytes(first.attestation))!).equals(Buffer.from(firstBytes))).toBe(true);
-    const att = await fetchAttestation(rpc, fix.attestation);
-    expect(toHex(Uint8Array.from(att.data.data))).toBe(toHex(fix.data));
+  it('남의 자산 거부: 등록된 다른 보유자가 올리면 NotHolder(6007)이고 기록·카운터가 안 생김', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { asset } = await freshHolderAsset(c, 'owner');
+    const other = await generateKeyPairSigner();
+    await ensureIssuer(c, other.address);
+    const r = await rec(c, s, { holder: other, asset });
+    expect(hasCode(await failureText(send(c, r.ix, other)), REGISTRY_ERROR__NOT_HOLDER)).toBe(true);
+    expect(await accountBytes(c, r.attestation)).toBeNull();
+    expect(await nextSeqOf(c, asset)).toBeNull();
+  });
 
-    const detail = await r.app.inject({ method: "GET", url: `/api/assets/${asset}` });
-    expect(detail.statusCode).toBe(200);
-    const body = detail.json();
-    const p0 = body.periods.find((p: { item: number; version: number; index: number }) => p.item === 1 && p.version === 0 && p.index === 0);
-    expect(p0).toMatchObject({ record: fix.attestation, signer: holder.address, hasDoc: true, corrected: true });
-    expect(body.items[0].records).toBeGreaterThanOrEqual(2); // 0번(정정 포함 1), 1번
-    expect(body.outOfRule).toBe(0);
+  it('정정 1은 원본 뒤에만: 원본 없이 정정 1은 SeqMismatch, 원본 뒤 정정 1(사유 1)은 받고 다음 순번은 그대로, 원본은 그대로', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'corr');
+    const early = await rec(c, s, { holder, asset, seq: 0, correction: 1, reason: 1 });
+    expect(hasCode(await failureText(send(c, early.ix, holder)), REGISTRY_ERROR__SEQ_MISMATCH)).toBe(true);
+    expect(await accountBytes(c, early.attestation)).toBeNull();
+
+    const orig = await rec(c, s, { holder, asset, seq: 0, docHash: docHashOf('corr-A') });
+    await send(c, orig.ix, holder);
+    const origBytes = await accountBytes(c, orig.attestation);
+    // 아직 올리지 않은 순번 1의 정정도 거부
+    const ahead = await rec(c, s, { holder, asset, seq: 1, correction: 1, reason: 1 });
+    expect(hasCode(await failureText(send(c, ahead.ix, holder)), REGISTRY_ERROR__SEQ_MISMATCH)).toBe(true);
+
+    const fix = await rec(c, s, { holder, asset, seq: 0, correction: 1, reason: 2, docHash: docHashOf('corr-B') });
+    expect(fix.attestation).not.toBe(orig.attestation);
+    await send(c, fix.ix, holder);
+    const fixData = decodeRecordDataV2((await accountBytes(c, fix.attestation))!.subarray(ATTESTATION_OFFSETS_V2.data, ATTESTATION_OFFSETS_V2.data + RECORD_DATA_LEN_V2));
+    expect(fixData).toMatchObject({ docType: 1, seq: 0, correction: 1, reason: 2 });
+    expect(Array.from(fixData.docHash)).toEqual(Array.from(docHashOf('corr-B')));
+    expect(await accountBytes(c, orig.attestation)).toEqual(origBytes);
+    expect(await nextSeqOf(c, asset)).toBe(1);
+  });
+
+  it('정정 순번 건너뛰기 거부: 원본 뒤 바로 정정 2는 MissingPreviousRecord(6015). 정정 1 뒤 정정 2는 받음. 정정 2에 원본을 앞 기록으로 넘기면 6015', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'corrskip');
+    await send(c, (await rec(c, s, { holder, asset, seq: 0 })).ix, holder);
+    const skip = await rec(c, s, { holder, asset, seq: 0, correction: 2, reason: 1 });
+    expect(hasCode(await failureText(send(c, skip.ix, holder)), REGISTRY_ERROR__MISSING_PREVIOUS_RECORD)).toBe(true);
+    expect(await accountBytes(c, skip.attestation)).toBeNull();
+
+    await send(c, (await rec(c, s, { holder, asset, seq: 0, correction: 1, reason: 1 })).ix, holder);
+    // 정정 2에 앞 기록 자리로 원본(정정 0)을 넘김
+    const { attestation: original } = await recordAttestationV2(s, asset, holder.address, 1, 0, 0);
+    const ixWrong = getCreateRecordInstruction({ ...(await rawRecordInput(c, s, holder, asset, 0, 2)), previousAttestation: original });
+    expect(hasCode(await failureText(send(c, ixWrong, holder)), REGISTRY_ERROR__MISSING_PREVIOUS_RECORD)).toBe(true);
+    const two = await rec(c, s, { holder, asset, seq: 0, correction: 2, reason: 1 });
+    await send(c, two.ix, holder);
+    expect(await accountBytes(c, two.attestation)).not.toBeNull();
+  });
+
+  it('정정 사유 짝: 원본에 사유 1, 정정에 사유 0·4는 InvalidRecordData(6011)', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'reason');
+    const bad0 = await rec(c, s, { holder, asset, seq: 0, reason: 1 });
+    expect(hasCode(await failureText(send(c, bad0.ix, holder)), REGISTRY_ERROR__INVALID_RECORD_DATA)).toBe(true);
+    await send(c, (await rec(c, s, { holder, asset, seq: 0 })).ix, holder);
+    for (const reason of [0, 4]) {
+      const bad = await rec(c, s, { holder, asset, seq: 0, correction: 1, reason });
+      expect(hasCode(await failureText(send(c, bad.ix, holder)), REGISTRY_ERROR__INVALID_RECORD_DATA)).toBe(true);
+    }
+  });
+
+  it('기한 없음: 등록 직후 바로 기록 — 시계를 건너뛰지 않고 같은 문서 seq 0·1·2를 잇달아 올리고, 다른 문서 종류(직접 입력 0x8001 포함)는 따로 셈', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'nodeadline');
+    for (let seq = 0; seq < 3; seq++) await send(c, (await rec(c, s, { holder, asset, docType: 3, seq })).ix, holder);
+    expect(await nextSeqOf(c, asset, 3)).toBe(3);
+    await send(c, (await rec(c, s, { holder, asset, docType: 0x8001, seq: 0 })).ix, holder);
+    expect(await nextSeqOf(c, asset, 0x8001)).toBe(1);
+    expect(await nextSeqOf(c, asset, 1)).toBeNull();
+  });
+
+  it('자료 80바이트와 created_at == 블록 시각: 자료는 @ppr/core encodeRecordDataV2와 같고 created_at은 체인 시계(거래 전후 Clock 사이, blockTime과 2초 안)', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'time');
+    const h = docHashOf('time');
+    const r = await rec(c, s, { holder, asset, docType: 7, seq: 0, docHash: h });
+    const before = await chainClock(c);
+    const sig = await send(c, r.ix, holder);
+    const after = await chainClock(c);
+    const b = (await accountBytes(c, r.attestation))!;
+    expect(new DataView(b.buffer, b.byteOffset).getUint32(ATTESTATION_OFFSETS_V2.dataLen, true)).toBe(80);
+    const raw = b.subarray(ATTESTATION_OFFSETS_V2.data, ATTESTATION_OFFSETS_V2.data + RECORD_DATA_LEN_V2);
+    const d = decodeRecordDataV2(raw);
+    expect(Array.from(raw)).toEqual(Array.from(encodeRecordDataV2(bytesOf(asset), 7, 0, 0, h, 0, d.createdAt)));
+    expect(d.createdAt).toBeGreaterThanOrEqual(before);
+    expect(d.createdAt).toBeLessThanOrEqual(after);
+    const tx = await c.rpc.getTransaction(sig, { commitment: COMMITMENT, encoding: 'base64', maxSupportedTransactionVersion: 0 }).send();
+    expect(tx?.blockTime).not.toBeNull();
+    expect(Math.abs(d.createdAt - Number(tx!.blockTime))).toBeLessThanOrEqual(2);
+  });
+
+  it('RecordTime 계정 없음: IDL 계정은 ConfigV2·IssuerV2·AssetV2·DocCounter와 C2의 AssetLink 다섯이고, 등록부가 가진 모든 계정이 그 다섯 가운데 하나', async () => {
+    const c = await ctx();
+    await setupLocal();
+    const idl = JSON.parse(readFileSync(join(ROOT, 'target/idl/registry.json'), 'utf8')) as { accounts: { name: string; discriminator: number[] }[] };
+    expect(idl.accounts.map((a) => a.name).sort()).toEqual(['AssetLink', 'AssetV2', 'ConfigV2', 'DocCounter', 'IssuerV2']);
+    const known = new Set(idl.accounts.map((a) => Buffer.from(a.discriminator).toString('hex')));
+    const all = await c.rpc.getProgramAccounts(c.programId, { commitment: COMMITMENT, encoding: 'base64' }).send();
+    expect(all.length).toBeGreaterThan(0);
+    for (const a of all) {
+      const bytes = getBase64Encoder().encode(a.account.data[0]);
+      expect(known.has(Buffer.from(bytes.subarray(0, 8)).toString('hex')), `${a.pubkey}`).toBe(true);
+      expect(bytes.length).not.toBe(87);
+    }
   });
 });
 
-describe("2.4 판정 (체인 부분)", () => {
-  it("TC-JDG-02 갑의 자산에 을이 올린 기록은 규칙 밖(RULE-04), 갑이 같은 주기에 올린 기록은 막히지 않고 정상으로 세어짐", async () => {
-    const c = await setupChain();
-    const r = await startRelay(c);
-    try {
-      const gap = await registeredHolder(c, "holder-1"); // 보유자 갑
-      const eul = await registeredHolder(c, "holder-2"); // 보유자 을
-      const { asset, registeredAt } = await registerAssetViaRelay(c, r, gap, `JDG02-${Date.now()}-${Math.random()}`);
-      await waitBlockTime(registeredAt + PERIOD_SEC);
+/** 일부러 틀린 계정을 넣으려고 create_record 입력을 직접 만듦(정정이면 기본 앞 기록 주소 포함) */
+async function rawRecordInput(c: TestCtx, s: LocalSetup, holder: KeyPairSigner, asset: Address, seq: number, correction: number) {
+  const { attestation } = await recordAttestationV2(s, asset, holder.address, 1, seq, correction);
+  return {
+    holder, payer: c.feePayer, config: c.configPda, issuer: await issuer2Pda(holder.address), asset, docCounter: await docCounterPda(asset, 1),
+    attester: c.attester, credential: s.credential, schema: s.schema, attestation, sasProgram: SAS,
+    docType: 1, seq, correction, docHash: docHashOf('raw'), reason: correction > 0 ? 1 : 0,
+  };
+}
 
-      const byEul = await recordIx(c, r, eul, asset, { period: 0 });
-      const r1 = await viaRelay(r, [byEul.ix]);
-      expect(r1.status, JSON.stringify(r1.body)).toBe(200);
-      const byGap = await recordIx(c, r, gap, asset, { period: 0, doc: salted("갑의 원본") });
-      expect(byGap.attestation).not.toBe(byEul.attestation); // 서명자가 달라 고유 번호가 다름
-      const r2 = await viaRelay(r, [byGap.ix]);
-      expect(r2.status, JSON.stringify(r2.body)).toBe(200);
-
-      const res = await r.app.inject({ method: "GET", url: `/api/assets/${asset}` });
-      const body = res.json();
-      expect(body.outOfRule).toBe(1);
-      expect(body.outOfRuleRecords).toEqual([expect.objectContaining({ record: byEul.attestation, signer: eul.address, rule: "RULE-04", index: 0 })]);
-      expect(body.items[0].records).toBe(1);
-      expect(body.periods[0]).toMatchObject({ index: 0, record: byGap.attestation, signer: gap.address, hasDoc: true });
-
-      // API-03 응답에서 intro를 빼면, 같은 계산 시각으로 브라우저가 다시 계산한 판정기 결과와 글자 단위로 같음 (TC-JDG-10의 서버 쪽 전제)
-      const input = await loadJudgeInput(rpc, { programId: c.program, asset });
-      input.now = body.computedAt;
-      input.slot = body.slot;
-      const { intro, ...withoutIntro } = body;
-      expect(intro).toBeNull();
-      expect(JSON.stringify(withoutIntro)).toBe(JSON.stringify(judgeAsset(input)));
-    } finally {
-      await r.app.close();
+describe('기록 올리기 거부와 권한', () => {
+  it('미등록 보유자의 create_record는 NotRegistered(6017), SAS create_attestation을 직접 불러도 권한 오류(0x5)', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    // 등록되지 않은 새 열쇠는 자산을 등록할 수도 없으므로(asset.ts), 남의 자산에 올려 보아 보유자 검사가 먼저 걸리는지 봄
+    const stranger = await generateKeyPairSigner();
+    const { asset: realAsset } = await freshHolderAsset(c, 'unreg');
+    const r = await rec(c, s, { holder: stranger, asset: realAsset });
+    expect(hasCode(await failureText(send(c, r.ix, stranger)), REGISTRY_ERROR__NOT_REGISTERED)).toBe(true);
+    expect(await accountBytes(c, r.attestation)).toBeNull();
+    // SAS를 직접 부름(보유자·관리 열쇠가 authority). 서명자 목록에 attester PDA뿐이므로 거부
+    for (const who of [stranger, c.admin]) {
+      const nonce = recordNonceV2(bytesOf(realAsset), 1, 0, 0, bytesOf(who.address));
+      const nonceAddr = getAddressDecoder().decode(nonce);
+      const { attestation } = await recordAttestationV2(s, realAsset, who.address, 1, 0, 0);
+      const direct = getCreateAttestationInstruction({
+        payer: c.payerNoop, authority: who, credential: s.credential, schema: s.schema,
+        attestation, nonce: nonceAddr, data: encodeRecordDataV2(bytesOf(realAsset), 1, 0, 0, docHashOf('direct'), 0, 0), expiry: EXPIRY_NONE,
+      });
+      expect(isAuthorizationRejection(await failure(c.sendPartiallySigned([direct], who)))).toBe(true);
+      expect(await accountBytes(c, attestation)).toBeNull();
     }
+  });
+
+  it('해지된 보유자: 해지 전 기록은 남고, 해지 뒤 다음 순번은 IssuerRevoked(6009)', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset, issuer } = await freshHolderAsset(c, 'revoked');
+    const before = await rec(c, s, { holder, asset, seq: 0 });
+    await send(c, before.ix, holder);
+    const beforeBytes = await accountBytes(c, before.attestation);
+    await c.sendIx([getRevokeIssuerInstruction({ admin: c.admin, config: c.configPda, issuer, reason: 1 })], [c.admin]);
+    const after = await rec(c, s, { holder, asset, seq: 1 });
+    expect(hasCode(await failureText(send(c, after.ix, holder)), REGISTRY_ERROR__ISSUER_REVOKED)).toBe(true);
+    expect(await accountBytes(c, after.attestation)).toBeNull();
+    expect(await accountBytes(c, before.attestation)).toEqual(beforeBytes);
+  });
+
+  it('닫기 불가(ADR-0006): 보유자도 관리 열쇠도 SAS 닫기를 직접 부르면 권한 오류(0x5)이고 기록은 남음', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    expect(first).toBeDefined();
+    for (const who of [c.holders[0], c.admin]) {
+      const ix = getCloseAttestationInstruction({ payer: c.payerNoop, authority: who, credential: s.credential, attestation: first!.attestation });
+      const e = await failure(c.sendPartiallySigned([ix], who));
+      expect(isAuthorizationRejection(e) || /custom program error/.test(String((e as Error).message))).toBe(true);
+      expect(await accountBytes(c, first!.attestation)).toEqual(first!.bytes);
+    }
+  });
+
+  it('원본에 지금 양식이 아닌 주소(다른 계정)를 넘기면 InvalidSchema(6010), 설정과 다른 발급 권한도 6010', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'schema');
+    const wrongSchema = getCreateRecordInstruction({ ...(await rawRecordInput(c, s, holder, asset, 0, 0)), schema: c.attester });
+    expect(hasCode(await failureText(send(c, wrongSchema, holder)), REGISTRY_ERROR__INVALID_SCHEMA)).toBe(true);
+    const wrongCred = getCreateRecordInstruction({ ...(await rawRecordInput(c, s, holder, asset, 0, 0)), credential: c.attester });
+    expect(hasCode(await failureText(send(c, wrongCred, holder)), REGISTRY_ERROR__INVALID_SCHEMA)).toBe(true);
+    expect(await nextSeqOf(c, asset)).toBeNull();
+  });
+
+  it('프로그램이 계산한 것과 다른 기록 주소, SAS가 아닌 프로그램 주소는 InvalidRecordData(6011)', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'addr');
+    const { attestation: other } = await recordAttestationV2(s, asset, holder.address, 1, 5, 0);
+    const wrongAddr = getCreateRecordInstruction({ ...(await rawRecordInput(c, s, holder, asset, 0, 0)), attestation: other });
+    expect(hasCode(await failureText(send(c, wrongAddr, holder)), REGISTRY_ERROR__INVALID_RECORD_DATA)).toBe(true);
+    const wrongSas = getCreateRecordInstruction({ ...(await rawRecordInput(c, s, holder, asset, 0, 0)), sasProgram: REGISTRY_PROGRAM_ADDRESS });
+    expect(hasCode(await failureText(send(c, wrongSas, holder)), REGISTRY_ERROR__INVALID_RECORD_DATA)).toBe(true);
+  });
+
+  it('정정의 앞 기록 자리에 SAS 소유가 아닌 계정(돈만 보낸 주소)을 넘기면 MissingPreviousRecord(6015)', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'prevdust');
+    // 원본 seq 0을 올린 뒤 정정 1의 앞 기록 자리에 원본 대신 돈만 받은 지갑을 넘김
+    await send(c, (await rec(c, s, { holder, asset, seq: 0 })).ix, holder);
+    const wallet = await generateKeyPairSigner();
+    await c.sendIx([transferIx(c.feePayer, wallet.address, await c.rpc.getMinimumBalanceForRentExemption(0n).send())], []);
+    const ix = getCreateRecordInstruction({ ...(await rawRecordInput(c, s, holder, asset, 0, 1)), previousAttestation: wallet.address });
+    expect(hasCode(await failureText(send(c, ix, holder)), REGISTRY_ERROR__MISSING_PREVIOUS_RECORD)).toBe(true);
+  });
+
+  it('잔액 0인 새 보유자가 서명만 하고 납부자가 수수료와 보증금을 내도 기록이 생기고 잔액은 0 그대로', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'zero');
+    expect(await balance(c, holder.address)).toBe(0n);
+    const r = await rec(c, s, { holder, asset, payer: c.payerNoop });
+    await c.sendPartiallySigned([r.ix], holder);
+    expect(await accountBytes(c, r.attestation)).not.toBeNull();
+    expect(await balance(c, holder.address)).toBe(0n);
+  });
+});
+
+describe('남이 미리 돈을 넣어 기록 막기(P1b-R3, 2판)', () => {
+  for (const which of ['기록 계정(SAS PDA)', '문서 카운터(["doc", asset, doc_type])'] as const) {
+    it(`제3자가 ${which}에 미리 돈을 넣어도 보유자의 create_record는 성공하고 두 계정이 모두 생김`, async () => {
+      const c = await ctx();
+      const s = await setupLocal();
+      const { holder, asset } = await freshHolderAsset(c, `prefund-${which.slice(0, 2)}`);
+      const r = await rec(c, s, { holder, asset });
+      const target = which.startsWith('기록') ? r.attestation : r.docCounter;
+      await c.sendIx([transferIx(c.feePayer, target, await c.rpc.getMinimumBalanceForRentExemption(0n).send())], []);
+      expect((await c.rpc.getAccountInfo(target, { encoding: 'base64', commitment: COMMITMENT }).send()).value?.owner).toBe(SYSTEM_PROGRAM);
+      await send(c, r.ix, holder);
+      const ownerOf = async (a: Address) => (await c.rpc.getAccountInfo(a, { encoding: 'base64', commitment: COMMITMENT }).send()).value!.owner;
+      expect(await ownerOf(r.attestation)).toBe(SAS);
+      expect(await ownerOf(r.docCounter)).toBe(c.programId);
+      expect(await nextSeqOf(c, asset)).toBe(1);
+    });
+  }
+});
+
+describe('보증금과 연산량(TC-N-04, 2판)', () => {
+  it('TC-N-04: 첫 기록 = SAS 기록 + 문서 카운터, 둘째 기록 = SAS 기록만. 각각 ≤ 3,000,000 lamports. create_record 연산량을 잼', async () => {
+    const c = await ctx();
+    const s = await setupLocal();
+    const { holder, asset } = await freshHolderAsset(c, 'n04');
+    const measure = async (seq: number) => {
+      const r = await rec(c, s, { holder, asset, seq });
+      const payerBefore = await balance(c, c.feePayer.address);
+      const sig = await send(c, r.ix, holder);
+      const payerAfter = await balance(c, c.feePayer.address);
+      const tx = await c.rpc.getTransaction(sig, { commitment: COMMITMENT, encoding: 'base64', maxSupportedTransactionVersion: 0 }).send();
+      const fee = BigInt(tx!.meta!.fee);
+      const consumed = (tx!.meta!.logMessages ?? []).flatMap((l) => {
+        const m = /^Program (\S+) consumed (\d+) of (\d+) compute units$/.exec(l);
+        return m && m[1] === REGISTRY_PROGRAM_ADDRESS ? [Number(m[2])] : [];
+      });
+      expect(consumed.length).toBeGreaterThan(0);
+      return { r, deposit: payerBefore - payerAfter - fee, fee, cu: consumed[0]! };
+    };
+    const one = await measure(0);
+    const two = await measure(1);
+    const lamportsOf = async (a: Address) => BigInt((await c.rpc.getAccountInfo(a, { encoding: 'base64', commitment: COMMITMENT }).send()).value!.lamports);
+    const recRent = await lamportsOf(one.r.attestation);
+    const counterRent = await lamportsOf(one.r.docCounter);
+    expect(one.deposit).toBe(recRent + counterRent);
+    expect(two.deposit).toBe(await lamportsOf(two.r.attestation));
+    expect(one.deposit).toBeLessThanOrEqual(3_000_000n);
+    expect(one.cu).toBeLessThan(200_000);
+    const line = `TC-N-04(2판): create_record 연산량 첫 기록 ${one.cu}·둘째 ${two.cu} compute units(한도 200000). 보증금 첫 기록 ${one.deposit}(기록 ${recRent} + 카운터 ${counterRent})·둘째 ${two.deposit} lamports, 수수료 ${one.fee}`;
+    console.log(line);
+    if (process.env.PPR_CU_OUT) writeFileSync(process.env.PPR_CU_OUT, line + '\n');
   });
 });

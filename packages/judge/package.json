@@ -1,18 +1,24 @@
 {
   "name": "@ppr/judge",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
-  "main": "src/index.ts",
+  "main": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./v1": "./src/v1/index.ts"
   },
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@ppr/core": "workspace:*",
-    "@solana/kit": "5.5.1",
-    "sas-lib": "1.0.10"
+    "@ppr/registry-client": "workspace:*",
+    "@solana/kit": "5.5.1"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }

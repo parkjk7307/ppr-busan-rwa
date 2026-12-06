@@ -1,37 +1,30 @@
 [toolchain]
 anchor_version = "1.2.2"
 solana_version = "4.4.2"
-package_manager = "pnpm"
 
 [features]
 resolution = true
 skip-lint = false
 
-[programs.devnet]
-registry = "6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku"
-
 [programs.localnet]
-registry = "6fHNcHdSQZsAw5Fd4vqLt1YpukxSSy7GCoCj4djEaNku"
+registry = "C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF"
+
+[programs.devnet]
+registry = "C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF"
 
 [provider]
 cluster = "localnet"
 wallet = "keys/admin.json"
 
 [scripts]
-test = "pnpm exec vitest run --config tests/vitest.config.ts"
-
-[hooks]
+test = "[ \"$PPR_TEST_CHAIN\" = 1 ] || { echo '체인 시험은 pnpm test:chain으로 돌릴 것' >&2; exit 1; }; pnpm --filter tests test"
 
 [test]
-startup_wait = 30000
-shutdown_wait = 2000
-upgradeable = false
+startup_wait = 20000
 
-[test.validator]
-bind_address = "127.0.0.1"
-url = "https://api.devnet.solana.com"
-ledger = ".anchor/test-ledger"
-rpc_port = 8899
-
-[[test.validator.clone]]
-address = "22zoJMtdu4tQc2PzL74ZUT7FrwgB1Udec8DdW4yw4BdG"
+# 시험용 체인: 체인 시험은 반드시 `pnpm test:chain`(scripts/test-chain.sh)으로 돌린다. 오프라인 surfpool을 chain/sas-snapshot.json으로 직접 띄우고
+# `anchor test --skip-local-validator`로 시험만 돌린다(DECISIONS.md D-26). `anchor test`를 그냥 부르면 개발망 상태를 가져오므로 막기 위해
+# [surfpool]은 오프라인으로 둔다(빈 체인 + 스냅샷이 아니면 시험이 맞지 않음). 시험 가드(tests/helpers.ts)는 localnet이 아니면 멈춘다.
+[surfpool]
+online = false
+startup_wait = 60000

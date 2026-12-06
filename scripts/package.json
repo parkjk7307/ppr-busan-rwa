@@ -1,0 +1,44 @@
+{
+  "name": "scripts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p .",
+    "keys:init": "tsx keys-init.ts",
+    "w0": "tsx w0-check.ts",
+    "gen:client": "tsx gen-client.ts",
+    "setup:chain": "tsx setup-chain.ts",
+    "seed": "tsx seed.ts",
+    "demo:upload": "tsx demo-upload.ts",
+    "m1": "tsx m1-check.ts",
+    "read:speed": "tsx read-speed.ts",
+    "snapshot:sas": "tsx make-sas-snapshot.ts",
+    "holder:register": "tsx register-holder.ts",
+    "audit:chain": "tsx audit-chain.ts",
+    "audit:server": "tsx audit-server.ts",
+    "audit:repo": "tsx audit-repo.ts",
+    "perf:detail": "tsx perf-detail.ts",
+    "verify:build": "tsx verify-build.ts",
+    "holder:revoke": "tsx revoke-holder.ts",
+    "check:deployed": "tsx check-deployed.ts"
+  },
+  "dependencies": {
+    "@ppr/chain": "workspace:*",
+    "@ppr/core": "workspace:*",
+    "@ppr/judge": "workspace:*",
+    "@ppr/registry-client": "workspace:*",
+    "@solana/kit": "5.5.1",
+    "sas-lib": "1.0.10"
+  },
+  "devDependencies": {
+    "@codama/nodes-from-anchor": "1.3.8",
+    "@codama/renderers-js": "1.6.2",
+    "@types/node": "26.6.11",
+    "codama": "1.5.0",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

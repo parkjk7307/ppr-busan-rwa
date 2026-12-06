@@ -1,130 +1,70 @@
-"use client";
-// 7-1번 탭 9.2절 components/TxProgress: 체인에 쓰는 동작의 세 단계 "서명 기다림, 전송함, 확정됨" (4번 탭 3.5절).
-// 확정까지 화면을 잠그지 않는다: 창을 덮지 않고, 그 동작의 단추만 겹쳐 누르지 못하게 한다.
-// 단계가 바뀔 때의 움직임(잇는 선이 차오름, 완료 표시가 톡 튐)은 CSS만으로 한다(globals.css, DESIGN.md 8절). 상태 바뀜을 기다리게 하지 않는다.
-import { useCallback, useRef, useState } from "react";
-import type { Address } from "@solana/kit";
-import { Addr } from "./Addr";
-import { ErrorText } from "./ServerDown";
-import { ApiError, ServerUnreachable, txErrorText } from "@/lib/api";
-import { accountBytes, blockTimeOf, creationSignature, waitConfirmed } from "@/lib/chain";
-import { ERR } from "@/lib/messages";
-import { assertSignedBy, sendDirect, sendViaRelay } from "@/lib/tx";
-import type { WalletApi } from "@/lib/wallet";
-import { Time } from "./Time";
-import { CheckCircleSolid, CloseCircle, Hourglass, Ico } from "./Icon";
+'use client';
+// 체인에 쓰는 동작의 세 단계(계획의 공통 규칙 "화면 규칙", 7-3번 4절 tx-progress): 서명을 기다려요 → 보냈어요 → 확정됐어요.
+// - 겹쳐 덮는 창을 쓰지 않고 화면을 잠그지 않음. 같은 동작 단추만 부르는 쪽이 진행 중에 끔.
+// - 모양(D 단계 Task 2, 시안 2의 .steps3, 계획 DR-11): 세로 세 줄, 점 28px + 잇는 선 2px.
+//   끝남 = 채운 점 + 체크, 지금 = 테두리 점 + 가운데 점(서명을 기다리거나 보낸 동안만 ppr-breathe, 줄이기 설정이면 멈춤),
+//   남음 = 옅은 테두리 점, 실패 = 테두리 점 + ×와 "실패했어요". 상태는 글자 + 점 모양. 색만으로 나누지 않음.
+// - data-stage = awaitingSignature | sent | confirmed | failed. 실패면 실패한 단계에 "실패"와 글(무엇·왜·이제 무엇)을 보임.
+// - 확정을 확인하지 못한 실패(거래가 나갔을 수 있음)면 전체 거래 번호를 Addr(누르면 복사, 옆 단추로 탐색기)로 함께 보임(M-2).
+import { useCallback, useState } from 'react';
+import Check from '@neaticons/react/sharp-stroke/check';
+import Close from '@neaticons/react/sharp-stroke/close';
+import { COPY } from '../lib/copy';
+import type { OnStage, TxStage } from '../lib/tx';
+import { Addr } from './Addr';
 
-export type TxStep = "idle" | "signing" | "sent" | "confirmed" | "error";
-export interface TxState {
-  step: TxStep;
-  signature?: string;
-  blockTime?: number | null;
-  error?: string;
-  /** 오류가 난 단계 */
-  failedAt?: "signing" | "sent";
-}
+const STEPS = ['awaitingSignature', 'sent', 'confirmed'] as const;
+type Step = (typeof STEPS)[number];
+type StepState = 'done' | 'current' | 'pending' | 'failed';
 
-const STEPS: { key: Exclude<TxStep, "idle" | "error">; label: string }[] = [
-  { key: "signing", label: "서명 기다림" },
-  { key: "sent", label: "전송함" },
-  { key: "confirmed", label: "확정됨" },
-];
+export type TxProgressState = { stage: TxStage; text?: string; reached: Step; signature?: string };
 
-export type TxKind = "record" | "asset" | "issuer" | "revoke" | "commitment";
-
-export interface RunOptions {
-  wallet: WalletApi;
-  /** relay: 중계 서버(API-01)로 보냄. direct: 관리 열쇠 지갑이 직접 보냄(S-05) */
-  via: "relay" | "direct";
-  kind: TxKind;
-  /** 서명 자리가 빈 거래를 만듦. target은 이 거래가 만드는 계정(서버 응답을 받지 못했을 때 체인에서 확인하는 데 씀) */
-  build: () => Promise<{ wire: Uint8Array; target?: Address }>;
-  /** 만든 계정이 이미 있으면 확정으로 볼지 (계정을 만드는 거래만 true) */
-  targetCreates?: boolean;
-  /** 계정을 만들지 않는 거래(약속 변경)에서, 서버의 답을 받지 못했을 때 체인에 반영됐는지 직접 확인하는 함수 */
-  confirmCheck?: () => Promise<boolean>;
-}
-
-export function useTx() {
-  const [state, setState] = useState<TxState>({ step: "idle" });
-  const busy = useRef(false);
-
-  const run = useCallback(async (o: RunOptions): Promise<TxState> => {
-    if (busy.current) return { step: "error", error: "이전 거래를 처리하는 중입니다." };
-    busy.current = true;
-    const done = (s: TxState) => { setState(s); busy.current = false; return s; };
-    let target: Address | undefined;
-    let signed: Uint8Array;
-    try {
-      setState({ step: "signing" });
-      const built = await o.build();
-      target = built.target;
-      signed = await o.wallet.signTransaction(built.wire);
-      assertSignedBy(signed, o.wallet.address);
-    } catch (e) {
-      return done({ step: "error", failedAt: "signing", error: txErrorText(e, o.kind) });
-    }
-
-    let signature: string | undefined;
-    try {
-      setState({ step: "sent" });
-      if (o.via === "relay") {
-        signature = await sendViaRelay(signed);
-      } else {
-        signature = await sendDirect(signed);
-        setState({ step: "sent", signature });
-        const r = await waitConfirmed(signature);
-        if (r === null) return done({ step: "error", failedAt: "sent", signature, error: ERR.notConfirmed(signature) });
-        if (!r.ok) return done({ step: "error", failedAt: "sent", signature, error: txErrorText({ message: JSON.stringify(r.err) }, o.kind) });
-      }
-    } catch (e) {
-      // 서버의 답을 받지 못했거나 확정을 기다리다 시간이 다 됨: 체인에서 그 계정이 생겼는지 직접 확인 (같은 고유 번호라 두 번 올라가지 않음)
-      const unknown = e instanceof ServerUnreachable || (e instanceof ApiError && e.code === "NOT_CONFIRMED");
-      if (unknown && o.targetCreates && target && (await accountBytes(target).catch(() => null))) {
-        signature = (e instanceof ApiError && typeof e.body.signature === "string" ? e.body.signature : null)
-          ?? (await creationSignature(target).catch(() => null)) ?? undefined;
-      } else if (unknown && o.confirmCheck && (await o.confirmCheck().catch(() => false))) {
-        signature = e instanceof ApiError && typeof e.body.signature === "string" ? e.body.signature : undefined;
-      } else {
-        return done({ step: "error", failedAt: "sent", error: txErrorText(e, o.kind) });
-      }
-    }
-    const blockTime = signature ? await blockTimeOf(signature).catch(() => null) : null;
-    return done({ step: "confirmed", signature, blockTime });
+/** sendViaRelay·sendDirect의 onStage를 받아 TxProgress에 넘길 상태로 모음. reset은 새 시도 전에 부름 */
+export function useTxProgress(): [TxProgressState | null, OnStage, () => void] {
+  const [state, setState] = useState<TxProgressState | null>(null);
+  const onStage = useCallback<OnStage>((stage, text, signature) => {
+    setState((prev) => ({ stage, text, signature, reached: stage === 'failed' ? (prev?.reached ?? 'awaitingSignature') : stage }));
   }, []);
-
-  const reset = useCallback(() => { if (!busy.current) setState({ step: "idle" }); }, []);
-  return { state, run, reset, busy: state.step === "signing" || state.step === "sent" };
+  const reset = useCallback(() => setState(null), []);
+  return [state, onStage, reset];
 }
 
-export function TxProgress({ state }: { state: TxState }) {
-  if (state.step === "idle") return null;
-  const at = state.step === "error" ? (state.failedAt ?? "signing") : state.step;
-  const reached = STEPS.findIndex((s) => s.key === at);
+function stepState(step: Step, stage: TxStage, reached: Step): StepState {
+  const i = STEPS.indexOf(step);
+  if (stage === 'confirmed') return 'done';
+  const at = STEPS.indexOf(stage === 'failed' ? reached : stage);
+  if (i < at) return 'done';
+  if (i > at) return 'pending';
+  return stage === 'failed' ? 'failed' : 'current';
+}
+
+export function TxProgress({ stage, text, reached, signature }: { stage: TxStage; text?: string; reached?: Step; signature?: string }) {
+  const last: Step = reached ?? (stage === 'failed' ? 'awaitingSignature' : stage);
   return (
-    <div className="tx-progress" data-testid="tx-progress" data-step={state.step} aria-live="polite">
+    <div className="tx-progress" data-testid="tx-progress" data-stage={stage} role="status" aria-live="polite">
       <ol className="tx-steps">
-        {STEPS.map((s, i) => {
-          const failed = state.step === "error" && i === reached;
-          const status = failed ? "failed" : i < reached || (i === reached && s.key === "confirmed") ? "done" : i === reached ? "now" : "todo";
-          // 단계의 모양: 끝남(채운 원 + 확인), 진행 중(모래시계), 멈춤(엑스), 아직(빈 원). 글자와 "(진행 중)", "(여기서 멈춤)"을 늘 함께 씀
-          const mark = status === "done" ? <Ico icon={CheckCircleSolid} /> : status === "now" ? <Ico icon={Hourglass} /> : status === "failed" ? <Ico icon={CloseCircle} /> : <span className="tx-dot" aria-hidden />;
+        {STEPS.map((s) => {
+          const st = stepState(s, stage, last);
           return (
-            <li key={s.key} className={`tx-step tx-${status}`} data-step-key={s.key} data-state={status}>
-              <span className="tx-mark" aria-hidden>{mark}</span>{s.label}
-              {status === "now" && <span className="muted"> (진행 중)</span>}
-              {status === "failed" && <span> (여기서 멈춤)</span>}
+            <li key={s} className="tx-step" data-state={st} aria-current={st === 'current' || st === 'failed' ? 'step' : undefined}>
+              <span className="tx-dot" aria-hidden="true">
+                {st === 'done' && <Check size={14} />}
+                {st === 'failed' && <Close size={14} />}
+              </span>
+              <span className="tx-label">
+                {COPY.tx.stages[s]}
+                {st === 'failed' && <span className="tx-failed-label">{COPY.tx.stages.failed}</span>}
+              </span>
             </li>
           );
         })}
       </ol>
-      {state.signature && (
-        <p className="tx-sig">거래 번호 <Addr value={state.signature} kind="tx" /></p>
+      {text && <p className={stage === 'failed' ? 'tx-text tx-text-error' : 'tx-text'}>{text}</p>}
+      {stage === 'failed' && signature && (
+        <p className="tx-text tx-signature">
+          <span>{COPY.tx.signatureLabel}</span> <Addr value={signature} kind="tx" />
+        </p>
       )}
-      {state.step === "confirmed" && state.blockTime != null && (
-        <p className="tx-sig">확정된 시각 <Time sec={state.blockTime} /></p>
-      )}
-      <ErrorText text={state.error ?? null} testId="tx-error" />
     </div>
   );
 }

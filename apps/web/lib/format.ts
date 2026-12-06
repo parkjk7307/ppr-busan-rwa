@@ -1,36 +1,30 @@
-// 화면 표기 (4번 탭 3.4절): 시각은 한국 시각으로 초까지, 주소와 해시는 앞 4자와 뒤 4자.
-// 브라우저의 시간대 설정과 상관없이 늘 한국 시각(UTC+9, 서머타임 없음)으로 보이도록 직접 계산한다.
+/**
+ * 표시 규칙(4번 탭 3.4절, 설계서 6.2절).
+ * - 주소와 해시는 앞 4자 + "…" + 뒤 4자.
+ * - 시각은 한국 시각 초까지(@ppr/core formatKst를 다시 내보냄, PF-10).
+ * - 실적 기간은 체인 시각 computedAt 기준(P3-23).
+ * - 탐색기 링크: 개발망은 cluster=devnet, 시험용 체인은 cluster=custom(P3-10).
+ */
+export { formatKst } from '@ppr/core';
 
-const KST_OFFSET_SEC = 9 * 60 * 60;
-const p2 = (n: number) => String(n).padStart(2, "0");
+const SHORT_KEEP = 4;
+const DAY_SEC = 86_400;
+/** 시험용 체인의 기본 RPC(계획의 공통 규칙 "환경": NEXT_PUBLIC_RPC_URL 기본값) */
+const DEFAULT_LOCAL_RPC = 'http://127.0.0.1:8899';
 
-/** 1970-01-01 0시(UTC)부터 센 초 → "2026-12-01 09:00:00" (한국 시각) */
-export function formatKst(sec: number): string {
-  const d = new Date((sec + KST_OFFSET_SEC) * 1000);
-  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}`;
+/** 앞 4자 … 뒤 4자. 줄여도 짧아지지 않는 9자 이하는 그대로 */
+export function shortAddr(a: string): string {
+  if (a.length <= SHORT_KEEP * 2 + 1) return a;
+  return `${a.slice(0, SHORT_KEEP)}…${a.slice(-SHORT_KEEP)}`;
 }
 
-/** 앞 4자 … 뒤 4자. 8자 이하면 그대로 */
-export function shorten(s: string): string {
-  return s.length <= 9 ? s : `${s.slice(0, 4)}…${s.slice(-4)}`;
+/** 실적 기간(일) = floor((computedAt − registeredAt) / 86400). 계산 시각이 앞이면 0 */
+export function periodDays(registeredAt: number, computedAt: number): number {
+  return Math.max(0, Math.floor((computedAt - registeredAt) / DAY_SEC));
 }
 
-/** 실적 기간: 등록부터 계산 시각까지 며칠 (내림) */
-export function periodDays(registeredAt: number, until: number): number {
-  return Math.max(0, Math.floor((until - registeredAt) / 86400));
-}
-
-/** 주기 길이(초)를 읽기 쉬운 글자로. 체인에 올라가는 값(초)도 함께 */
-export function formatPeriodSec(sec: number): string {
-  if (sec % 86400 === 0) return `${sec / 86400}일 (${sec}초)`;
-  if (sec % 3600 === 0) return `${sec / 3600}시간 (${sec}초)`;
-  if (sec % 60 === 0) return `${sec / 60}분 (${sec}초)`;
-  return `${sec}초`;
-}
-
-/** 파일 크기 */
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n}바이트`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
-  return `${(n / 1024 / 1024).toFixed(1)}MB`;
+export function explorerUrl(kind: 'tx' | 'address', id: string, cluster: 'devnet' | 'localnet', rpcUrl?: string): string {
+  const base = `https://explorer.solana.com/${kind}/${encodeURIComponent(id)}`;
+  if (cluster === 'devnet') return `${base}?cluster=devnet`;
+  return `${base}?cluster=custom&customUrl=${encodeURIComponent(rpcUrl ?? DEFAULT_LOCAL_RPC)}`;
 }

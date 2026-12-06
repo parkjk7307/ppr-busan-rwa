@@ -1,149 +1,160 @@
-// 7-1번 탭 10절 `pnpm seed`: 모의 보유자 3곳 등록, 자산 3건 등록(가동 60초, 입금 60초, 검증 300초),
-// 끝난 주기에 기록을 올림. 이름에 "모의"를 붙임. 끝나면 자산 주소 3개를 출력.
-//
-// 환경 변수: 7-1번 탭 2.2절의 다섯 개, SEED_PERIOD_SEC(7-3번 탭 T-04, 기본 60), RELAY_URL(중계 서버가 있을 때만)
-// 다시 돌려도 됨: 이미 등록된 보유자·자산과 이미 올라간 기록은 건너뜀.
-//
-// 누가 서명하고 누가 내는가
-// - 보유자 등록(4.3절): register_issuer(CH-01)와 서명자 목록 바꾸기(CH-07)를 한 거래에. 관리 열쇠가 서명하고 냄
-// - 자산 등록(CH-04): 보유자가 서명, 관리 열쇠가 냄(4.2절 "스크립트에서는 관리 열쇠")
-// - 기록(CH-06, 5.3절): 보유자가 authority로 서명, 수수료용 열쇠(fee-payer)가 payer이자 거래의 수수료 납부자
-import { type Address, type KeyPairSigner } from "@solana/kit";
-import {
-  ITEM_LABEL, assetPda, decodeAsset, decodeIssuer, docHash, endedPeriods, idHash, issuerPda, nameHash, newSalt, toHex,
-  registerAssetIx, type AssetAccount,
-} from "@ppr/core";
-import { fetchCredential } from "sas-lib";
-import {
-  accountBytes, chainNow, connect, errText, existing, fundLocal, loadKey, readAddresses, recordAddress, recordIx,
-  registerHolderIxs, requireBalance, scriptEnv, waitChainTime,
-} from "./lib/chain";
-import { DEMO_ASSETS, DEMO_HOLDERS, SEED_ENDED_PERIODS, basePeriodSec, demoItems, mockFile } from "./lib/demo-data";
-import { adminToken, saveHolderName } from "./lib/relay";
+/**
+ * pnpm seed — 2판 시연 자료(2판 M2, 설계서 5.8절). 모의 고객사 10곳·자산 10건(자산 종류 10가지)·문서 여러 건(고쳐 올리기 1건, 직접 입력 문서 1건 포함).
+ * 몇 번을 돌려도 같은 결과(이미 있는 계정·등록·문서는 건너뜀).
+ * 순서(화면과 같은 자료 길): 이메일 로그인(모의 코드) → 가입 검토(보유자) → 서명 열쇠 묶기 → 운영자 승인(서버가 이름 소금을 만듦)
+ *   → 관리 열쇠가 2판 register_issuer(name_hash = sha256(소금 ‖ 회사명)) → API-09에 {이름, 소금} → 자산 등록(API-01) → 소개 칸
+ *   → 문서마다 create_record(API-01, 기간 표시 함께). 원본 파일·소금·자산별 증빙 꾸러미는 seed-files/<cluster>/에만 둠(저장소에 올리지 않음).
+ * 필요: 중계 서버(RELAY_URL, 기본 http://127.0.0.1:8787)가 시연 모드(PPR_DEMO=1)나 시험 모드로 켜져 있고 PPR_OPERATOR_EMAILS에 운영자 이메일이
+ *   하나 이상 있을 것. 운영자 세션은 관리 열쇠 지갑으로 받음(POST /api/login/admin-wallet: 운영자 이메일의 모의 코드는 응답에 오지 않음, 최종 검토 Minor 1).
+ *   개발망은 배포 빌드 확인 + 첫 블록 해시 확인, airdrop 없음.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Address } from '@solana/kit';
+import { DOC_TYPE, buildBundleV2, docHash, fromHex, idHash, issuerNameHash, newSalt, toHex, type BundleEntryMetaV2 } from '@ppr/core';
+import { asset2Pda, config2Pda, fetchMaybeAssetV2, fetchMaybeIssuerV2, getRegisterAssetInstruction, getRegisterIssuerInstruction, issuer2Pda } from '@ppr/registry-client';
+import { retryingRpc } from '@ppr/chain';
+import { assertDeployedBuildMatches } from './lib/deployed-build';
+import { COMMITMENT, getRpc, RATE_LIMIT_RETRY, RPC_URL } from './lib/env';
+import { defaultKeysDir, loadFeePayer, loadOrCreateKeyFile, loadSigner } from './lib/keys';
+import { sendIx } from './lib/send';
+import { clusterOf, ensureClusterFunds, type AddressesV2 } from './lib/setup';
+import { loadAddresses, seedPath } from './lib/seed-files';
+import { adminToken } from './lib/push-names';
+import { relayHttp } from './lib/relay-http';
+import { buildCreateRecordIxV2, nextSeq, recordAttestationV2 } from './lib/records-v2';
+import { mockDocFile, planDocUploads, seedPlanV2, type PlanAssetV2 } from './lib/seed-plan-v2';
+import { checkBalances, estimateLamports, feePayerNoop, holderTx } from './lib/seed-v2';
+import { fetchMaybeAttestation } from 'sas-lib';
+
+const ROOT = join(import.meta.dirname, '..');
+const log = (s: string) => console.log(s);
+const docName = (d: { docType?: number; customName?: string }) => d.customName ?? DOC_TYPE.find((x) => x.code === d.docType)?.label ?? String(d.docType);
+
+type SeedOut = {
+  version: 2; cluster: string;
+  holders: { company: string; email: string; signer: string }[];
+  assets: { address: string; holder: string; category: number; name: string; rawId: string; bundle: string }[];
+  records: { asset: string; docType: number; seq: number; correction: number; attestation: string; fileName: string; period: string }[];
+};
 
 async function main() {
-  const env = scriptEnv();
-  const conn = connect(env.rpcUrl);
-  const { rpc, send } = conn;
-  const P = basePeriodSec();
-  console.log(`seed · ${env.rpcUrl}${conn.local ? " (시험용 체인)" : ""} · 기본 주기 ${P}초\n`);
+  const cluster = await clusterOf(RPC_URL);
+  const rpc = retryingRpc(getRpc(), RATE_LIMIT_RETRY);
+  const ctx = { rpc, admin: await loadSigner('admin'), feePayer: await loadFeePayer() };
+  await assertDeployedBuildMatches(ctx);
+  log(`체인: ${cluster}. 배포된 등록부 = 지금 빌드(target/deploy) 확인함`);
+  const a = loadAddresses(cluster) as AddressesV2;
+  if (!('schema' in a)) throw new Error(`addresses.${cluster}.json이 2판 모양이 아님. pnpm setup:chain을 먼저 돌릴 것`);
+  if (cluster === 'localnet') await ensureClusterFunds({ ...ctx, rpcSubscriptions: undefined } as never, cluster);
+  const relay = relayHttp(process.env.RELAY_URL ?? 'http://127.0.0.1:8787');
+  const plan = seedPlanV2();
+  const payer = feePayerNoop(a.feePayer);
+  const keyDir = join(defaultKeysDir(), `seed-${cluster}`);
+  const filesDir = join(ROOT, 'seed-files', cluster);
+  mkdirSync(join(filesDir, 'bundles'), { recursive: true });
 
-  const addrs = await readAddresses(conn, env.addressesFile);
-  const admin = await loadKey("admin", env.adminKeyFile);
-  const feePayer = await loadKey("fee-payer", env.feePayerKeyFile);
-  const holders = new Map<string, KeyPairSigner>();
-  for (const h of DEMO_HOLDERS) holders.set(h.key, await loadKey(h.key));
-  await fundLocal(conn, admin.address, feePayer.address);
-  await requireBalance(conn, admin.address, 20_000_000n, "관리 열쇠");
-  await requireBalance(conn, feePayer.address, 30_000_000n, "수수료용 열쇠");
-  const ctx = { program: addrs.program, admin, payer: admin, credential: addrs.credential, config: addrs.config };
-  let failures = 0;
+  // 0) 비용 어림과 잔액(아무것도 보내기 전)
+  const total = plan.holders.flatMap((h) => h.assets).reduce((n, x) => n + x.docs.length, 0);
+  await checkBalances(rpc, { admin: ctx.admin.address, feePayer: ctx.feePayer.address }, estimateLamports({ issuers: plan.holders.length, assets: plan.holders.length, records: total }), log);
 
-  // 1. 모의 보유자 3곳 등록 (CH-01 + CH-07 한 거래)
-  console.log("1. 모의 보유자 등록");
-  for (const h of DEMO_HOLDERS) {
-    const signer = holders.get(h.key)!.address;
-    const raw = await accountBytes(rpc, await issuerPda(addrs.program, signer));
-    if (raw) {
-      const iss = decodeIssuer(raw);
-      const listed = (await fetchCredential(rpc, addrs.credential)).data.authorizedSigners.includes(signer);
-      const sameName = toHex(iss.nameHash) === toHex(nameHash(h.name));
-      console.log(`  [건너뜀] ${h.key} ${signer} "${h.name}" 이미 등록됨${iss.revokedAt ? " (해지됨!)" : ""}${listed ? "" : " (서명자 목록에 없음!)"}${sameName ? "" : " (이름 해시가 다름!)"}`);
-      if (iss.revokedAt || !listed) failures++;
-    } else {
-      const sig = await send(admin, await registerHolderIxs(rpc, ctx, signer, h.name));
-      console.log(`  [만듦]   ${h.key} ${signer} "${h.name}" 거래 ${sig}`);
+  const out: SeedOut = { version: 2, cluster, holders: [], assets: [], records: [] };
+  const admin = await adminToken({ relayUrl: process.env.RELAY_URL ?? 'http://127.0.0.1:8787', admin: ctx.admin });
+  if ('skipped' in admin) throw new Error(`관리 열쇠 본인 확인 실패: ${admin.skipped}`);
+  const op = await relay.operatorByAdminWallet(admin.token);
+  if (op.account.role !== 'operator') throw new Error('중계 서버의 PPR_OPERATOR_EMAILS에 운영자 이메일이 없음');
+
+  for (const h of plan.holders) {
+    const key = await loadOrCreateKeyFile(join(keyDir, `${h.key}.json`));
+    // 1) 계정: 로그인 → 가입 검토 → 열쇠 → 승인(이미 됐으면 건너뜀)
+    const { token, account } = await relay.login(h.email);
+    let acc = account;
+    if (acc.kyc !== 'approved') {
+      if (acc.kyc === 'none') acc = await relay.kyc(token, { role: 'holder', company: h.company, bizNo: '0000000000', contact: '모의 담당자', title: '모의 팀장' });
+      if (acc.signer !== key.address) acc = await relay.bindKey(token, acc.id, key);
+      await relay.approve(op.token, acc.id);
+      acc = await relay.me(token);
     }
+    if (acc.signer !== key.address) throw new Error(`${h.company}: 계정의 서명 열쇠가 seed 열쇠와 다름(keys/seed-${cluster}를 지웠으면 중계 서버 자료도 새로 할 것)`);
+    const reg = (await relay.adminKyc(op.token)).find((r) => r.id === acc.id)?.registration;
+    if (!reg) throw new Error(`${h.company}: 승인 뒤 이름 소금이 없음`);
+    // 2) 체인 등록(2판 register_issuer) → API-09 {이름, 소금}
+    const issuer = await issuer2Pda(key.address);
+    if (!(await fetchMaybeIssuerV2(rpc, issuer, { commitment: COMMITMENT })).exists) {
+      await sendIx({ rpc, feePayer: ctx.feePayer }, [getRegisterIssuerInstruction({
+        admin: ctx.admin, payer: ctx.feePayer, config: await config2Pda(), issuer, signer: key.address, nameHash: issuerNameHash(fromHex(reg.salt), h.company),
+      })], [ctx.admin]);
+      log(`고객사 ${h.company}: 등록함(${key.address})`);
+    } else log(`고객사 ${h.company}: 이미 등록됨(${key.address})`);
+    await relay.putIssuer(admin.token, { pubkey: key.address, name: h.company, salt: reg.salt });
+    out.holders.push({ company: h.company, email: h.email, signer: key.address });
+
+    for (const p of h.assets) await seedAsset({ rpc, relay, token, key, payer, a, p, filesDir, out });
   }
-
-  // 보유자 이름을 중계 서버에 넣음 (7-1번 탭 S-04, API-09가 돌려줄 이름). 서버가 있을 때만
-  const relayUrl = process.env.RELAY_URL;
-  if (relayUrl) {
-    try {
-      const token = await adminToken(relayUrl, admin);
-      for (const h of DEMO_HOLDERS) {
-        await saveHolderName(relayUrl, token, holders.get(h.key)!.address, h.name);
-        console.log(`  [서버]   ${h.key} 이름 "${h.name}"을 ${relayUrl}에 넣음`);
-      }
-    } catch (e) {
-      failures++;
-      console.log(`  [실패]   중계 서버에 이름을 넣지 못함: ${errText(e)}`);
-    }
-  } else {
-    console.log("  [안 함]  RELAY_URL이 없어 보유자 이름을 중계 서버에 넣지 않음. 서버를 띄운 뒤 RELAY_URL을 주고 seed를 다시 돌리면 넣음");
-  }
-
-  // 2. 자산 3건 등록
-  console.log(`\n2. 자산 등록 (가동 ${P}초, 입금 ${P}초, 검증 ${demoItems(P)[2].periodSec}초)`);
-  const assets: { index: number; address: Address; holder: KeyPairSigner; account: AssetAccount }[] = [];
-  for (const [index, a] of DEMO_ASSETS.entries()) {
-    const holder = holders.get(a.holder)!;
-    const id = idHash(a.assetType, a.rawId);
-    const address = await assetPda(addrs.program, holder.address, id);
-    let raw = await accountBytes(rpc, address);
-    if (raw) {
-      console.log(`  [건너뜀] ${a.holder} 자산 ${address} 이미 등록됨`);
-    } else {
-      const sig = await send(admin, [registerAssetIx({ programId: addrs.program, holder, payer: admin, asset: address,
-        assetType: a.assetType, idHash: id, items: demoItems(P) })]);
-      console.log(`  [만듦]   ${a.holder} 자산 ${address} 거래 ${sig}`);
-      raw = (await accountBytes(rpc, address))!;
-    }
-    const account = decodeAsset(raw);
-    const cur = account.versions[account.versionCount - 1];
-    const items = cur.items.map((i) => `${ITEM_LABEL[i.code]} ${i.periodSec}초`).join(", ");
-    console.log(`           약속 판 ${account.versionCount - 1}: ${items}`);
-    if (cur.items.some((i, k) => i.periodSec !== demoItems(P)[k]?.periodSec))
-      console.log(`           (이미 있던 자산이라 주기가 SEED_PERIOD_SEC=${P}과 다름. 체인의 주기를 따름)`);
-    assets.push({ index, address, holder, account });
-  }
-
-  // 3. 끝난 주기에 기록을 올림: 항목마다 주기 번호 0 ~ SEED_ENDED_PERIODS−1 가운데 끝난 것
-  console.log(`\n3. 끝난 주기에 기록 올리기 (항목마다 주기 0~${SEED_ENDED_PERIODS - 1} 가운데 끝난 것)`);
-  const target = Math.max(...assets.map(({ account }) => {
-    const v = account.versions[account.versionCount - 1];
-    return v.startsAt + SEED_ENDED_PERIODS * Math.min(...v.items.map((i) => i.periodSec));
-  }));
-  await waitChainTime(rpc, target, `가장 짧은 주기 ${SEED_ENDED_PERIODS}개가 끝나기를 기다리는 중`);
-  const now = await chainNow(rpc);
-
-  const counts: string[] = [];
-  for (const { index, address, holder, account } of assets) {
-    const version = account.versionCount - 1;
-    const v = account.versions[version];
-    const perItem: string[] = [];
-    for (const it of v.items) {
-      const ended = Math.min(endedPeriods(v.startsAt, it.periodSec, now), SEED_ENDED_PERIODS);
-      const periods = Array.from({ length: ended }, (_, k) => k);
-      const addrsOf = await Promise.all(periods.map((k) =>
-        recordAddress(addrs.credential, addrs.schemas, address, it.code, version, k, 0, holder.address)));
-      const exists = await existing(rpc, addrsOf);
-      let made = 0;
-      for (const k of periods) {
-        if (exists[k]) continue;
-        const { attestation, ix } = await recordIx({
-          credential: addrs.credential, schemas: addrs.schemas, payer: feePayer, authority: holder,
-          asset: address, item: it.code, version, period: k, correction: 0,
-          docHash: docHash(newSalt(), mockFile(index, it.code, k)), reason: 0,
-        });
-        try {
-          await send(feePayer, [ix]);
-          made++;
-          console.log(`  [만듦]   ${DEMO_ASSETS[index].holder} ${ITEM_LABEL[it.code]} 주기 ${k} → ${attestation}`);
-        } catch (e) {
-          failures++;
-          console.log(`  [실패]   ${DEMO_ASSETS[index].holder} ${ITEM_LABEL[it.code]} 주기 ${k}: ${errText(e)}`);
-        }
-      }
-      perItem.push(`${ITEM_LABEL[it.code]} ${exists.filter(Boolean).length + made}건(새로 ${made})`);
-    }
-    counts.push(`${address}  ${DEMO_ASSETS[index].holder}  ${perItem.join(", ")}`);
-  }
-
-  console.log(`\n자산 주소 3개 (기록 수는 보유자 본인의 기록 가운데 seed가 맡는 주기 0~${SEED_ENDED_PERIODS - 1}의 것)`);
-  for (const c of counts) console.log(`  ${c}`);
-  console.log(`\n요약: 보유자 ${DEMO_HOLDERS.length}, 자산 ${assets.length}, 실패 ${failures}`);
-  process.exit(failures ? 1 : 0);
+  writeFileSync(seedPath(cluster), JSON.stringify(out, null, 2) + '\n');
+  log(`끝. 고객사 ${out.holders.length}곳, 자산 ${out.assets.length}건, 문서 ${out.records.length}건. seed.${cluster}.json에 공개 값만 적음`);
+  for (const x of out.assets) log(`  ${x.name}: ${x.address}`);
 }
 
-main().catch((e) => { console.error(`실패: ${errText(e)}`); process.exit(1); });
+async function seedAsset(c: {
+  rpc: ReturnType<typeof getRpc>; relay: ReturnType<typeof relayHttp>; token: string; key: Awaited<ReturnType<typeof loadOrCreateKeyFile>>;
+  payer: ReturnType<typeof feePayerNoop>; a: AddressesV2; p: PlanAssetV2; filesDir: string; out: SeedOut;
+}) {
+  const { rpc, relay, token, key, payer, a, p } = c;
+  const hash = idHash(p.category, p.rawId);
+  const asset = await asset2Pda(key.address, hash);
+  if (!(await fetchMaybeAssetV2(rpc, asset, { commitment: COMMITMENT })).exists) {
+    const ix = getRegisterAssetInstruction({ holder: key, payer, issuer: await issuer2Pda(key.address), asset, assetType: p.category, idHash: hash });
+    await relay.relay(await holderTx(rpc, payer, [ix], 'registerAsset'));
+    log(`  자산 ${p.name}: 등록함(${asset})`);
+  } else log(`  자산 ${p.name}: 이미 등록됨(${asset})`);
+  await relay.putIntro(token, asset, { name: p.name, region: p.region, category: p.category, howItEarns: p.howItEarns });
+
+  // 직접 입력 문서 번호(같은 이름이면 같은 번호)
+  const custom: Record<string, number> = {};
+  for (const d of p.docs) if (d.customName && custom[d.customName] === undefined) custom[d.customName] = (await relay.docLabel(token, asset, d.customName)).docType;
+  const types = [...new Set(p.docs.map((d) => d.docType ?? custom[d.customName!]!))];
+  const counters: Record<number, number> = {};
+  for (const t of types) counters[t] = await nextSeq(rpc, asset, t);
+  const at = { credential: a.credential, schema: a.schema };
+  const exists = async (addr: Address) => (await fetchMaybeAttestation(rpc, addr, { commitment: COMMITMENT })).exists;
+
+  // 올릴 것: 원본은 카운터 뒤만, 고쳐 올리기는 체인에 없는 것만. 파일·소금은 다시 돌려도 같은 파일(소금은 저장된 것)
+  const planned = planDocUploads(p.docs, { counters, corrections: {} }, custom);
+  const all = planDocUploads(p.docs, { counters: {}, corrections: {} }, custom);
+  const entries: { meta: BundleEntryMetaV2; bytes: Uint8Array }[] = [];
+  for (const u of all) {
+    const d = p.docs[u.index]!;
+    const { attestation, nonce } = await recordAttestationV2(at, asset, key.address, u.docType, u.seq, u.correction);
+    const file = mockDocFile(p.name, docName(d), d.period, u.correction);
+    const saltFile = join(c.filesDir, `${attestation}.json`);
+    const salt = existsSync(saltFile) ? fromHex((JSON.parse(readFileSync(saltFile, 'utf8')) as { salt: string }).salt) : newSalt();
+    const dh = docHash(salt, file);
+    const todo = planned.some((x) => x.index === u.index) && !(await exists(attestation));
+    if (todo) {
+      writeFileSync(saltFile, JSON.stringify({ salt: toHex(salt), fileName: d.fileName, fileBase64: Buffer.from(file).toString('base64') }) + '\n'); // 보내기 전에 둠
+      const r = u.correction === 0
+        ? await buildCreateRecordIxV2({ holder: key, payer, asset, credential: a.credential, schema: a.schema, docType: u.docType, seq: u.seq, docHash: dh })
+        : await buildCreateRecordIxV2({ holder: key, payer, asset, credential: a.credential, schema: a.schema, docType: u.docType, seq: u.seq, docHash: dh, correction: u.correction, reason: d.reason ?? 1 });
+      await relay.relay(await holderTx(rpc, payer, [r.ix], 'createRecord'), d.period || undefined);
+      log(`    ${docName(d)}${u.correction ? ' 고친 판' : ''} ${d.period}: 올림(${attestation})`);
+    } else if (!existsSync(saltFile)) {
+      log(`    ${docName(d)} ${d.period}: 체인에는 있으나 이 컴퓨터에 소금이 없음(꾸러미에서 뺌)`);
+      continue;
+    }
+    entries.push({
+      meta: { asset, docType: u.docType, seq: u.seq, correction: u.correction, signer: key.address, nonce: toHex(nonce), salt: toHex(salt), fileName: d.fileName, fileSize: file.length, docHash: toHex(dh), period: d.period },
+      bytes: file,
+    });
+    c.out.records.push({ asset, docType: u.docType, seq: u.seq, correction: u.correction, attestation, fileName: d.fileName, period: d.period });
+  }
+  // 자산 하나의 증빙 꾸러미(시연에서 받은 꾸러미·공개 대조에 씀). 이 컴퓨터에만
+  const bundle = join(c.filesDir, 'bundles', `${asset}.zip`);
+  writeFileSync(bundle, buildBundleV2(entries));
+  c.out.assets.push({ address: asset, holder: key.address, category: p.category, name: p.name, rawId: p.rawId, bundle: `seed-files/${a.cluster}/bundles/${asset}.zip` });
+}
+
+main().catch((e) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

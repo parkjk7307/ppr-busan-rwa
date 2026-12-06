@@ -1,0 +1,20 @@
+{
+  "name": "@ppr/registry-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./v1": "./src/v1/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@solana/kit": "5.5.1"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

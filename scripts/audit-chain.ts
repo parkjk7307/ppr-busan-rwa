@@ -1,108 +1,123 @@
-// 7-1번 탭 10절 `pnpm audit:chain` (TC-N-01, REQ-N-02, CLAUDE.md 5절).
-// 우리 등록부 프로그램의 계정 전부와, 우리 발급 권한(credential) 아래의 증명 규격 계정 전부(발급 권한, 양식, 기록)를 내려받아
-// 시연 자료의 회사 이름, 실제 식별값(입력 그대로와 다듬은 꼴), 금액이 들어 있는지 바이트 단위로 찾는다.
-//
-// 찾는 값은 scripts/lib/demo-data.ts 한곳에서 가져온다(목록을 두 번 적지 않음).
-// 체인에 있어도 되는 것은 이름 해시, 식별값 해시, 원본 해시뿐이다(5번 탭 1.2절). 해시는 찾지 않는다.
-//
-// 환경 변수: RPC_URL(기본 개발망), ADDRESSES_FILE, REGISTRY_PROGRAM_ID (scripts/lib/chain.ts, DECISIONS.md D-28)
-// 끝나는 값: 0 = 하나도 없음, 1 = 찾음(무엇이 어느 계정 몇 번째 바이트에 있는지 출력), 2 = 검사의 전제가 안 됨(기록이 없음 등)
-// 거래를 보내지 않는다(읽기만).
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { type Address, type Base58EncodedBytes } from "@solana/kit";
-import { SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS } from "sas-lib";
-import { RECORD_ACCOUNT, assetPda, idHash } from "@ppr/core";
-import { ROOT, accountBytes, connect, errText, loadKey, readAddresses, scriptEnv, type Rpc } from "./lib/chain";
-import { DEMO_ASSETS, DEMO_HOLDERS } from "./lib/demo-data";
-import { buildChainNeedles, findAll, type Kind, type Needle } from "./lib/audit";
+/**
+ * pnpm audit:chain [--needle 글]…
+ * 1) TC-N-01(7-1번 10절): 체인에 민감한 값이 없는지 계정을 모두 내려받아 검색.
+ *    - 읽는 계정: 등록부 프로그램의 계정 전부 + 증명 규격(SAS) 계정 가운데 우리 발급 권한(credential) 칸을 가진 것 전부(양식, 기록) + 발급 권한 계정.
+ *    - 찾는 글: 시연 자료(seed.<cluster>.json, 없으면 seedPlan·seedPlanV2)의 보유자·회사 이름·이메일·자산 이름·식별값·다듬은 식별값, 시험용 원본 deposit.csv의 금액 칸, --needle로 더한 글.
+ * 2) 투명성 단언(설계서 5.6절, Task C3): 체인 설정(config2)의 발급 권한이 주소표와 같고, 그 권한자 == 등록부 authority PDA,
+ *    서명자 목록 == [attester PDA]. 업그레이드 권한자와 마지막 배포 시각을 출력(판정기 readTrust와 같은 읽기).
+ * - 끝 값: 0 = 찾은 것 없음·단언 통과, 1 = 찾음 또는 단언 실패, 2 = 검사를 하지 못함(접속·읽기 오류, 계정을 하나도 읽지 못함 등).
+ * 접속 주소는 redactUrl을 거쳐서만 출력함.
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { getBase64Encoder, type Address } from '@solana/kit';
+import { SAS_PROGRAM_ADDRESS } from '@ppr/core';
+import { readTrust, type JudgeRpcV2 } from '@ppr/judge';
+import { CONFIG_V2_DISCRIMINATOR, config2Pda, getConfigV2Decoder } from '@ppr/registry-client';
+import { retryingRpc } from '@ppr/chain';
+import { redactText, redactUrl } from '../apps/relay/src/config';
+import { auditNeedles, auditNeedlesV2, depositAmountOf, findNeedles, needlesFromArgs, sasCredentialFilters } from './lib/audit';
+import { COMMITMENT, getRpc, RATE_LIMIT_RETRY, RPC_URL } from './lib/env';
+import { loadAddresses, readSeed } from './lib/seed-files';
+import { seedPlan } from './lib/seed-plan';
+import { seedPlanV2 } from './lib/seed-plan-v2';
+import { clusterOf } from './lib/setup';
 
-interface Acct { address: string; group: string; data: Buffer }
-interface Hit { account: Acct; needle: Needle; offset: number }
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DEPOSIT_CSV = join(ROOT, 'apps', 'web', 'e2e', 'fixtures', 'deposit.csv');
 
-/** 증명 규격 계정 안에서 발급 권한 주소의 자리: 기록은 33(7-1번 탭 5.5절, RECORD_ACCOUNT), 양식은 1(구분 1바이트 뒤) */
-const SCHEMA_CREDENTIAL_OFFSET = 1;
+type Wire = { pubkey: Address; account: { data: readonly [string, string] } };
+const bytesOf = (d: readonly [string, string]) => new Uint8Array(getBase64Encoder().encode(d[0]));
+const toAccount = (w: Wire) => ({ address: w.pubkey as string, data: bytesOf(w.account.data) });
 
-// ───────────── 계정 내려받기 ─────────────
+export type AuditChainDeps = {
+  rpc: JudgeRpcV2;
+  program: Address;
+  /** 주소표(addresses.<cluster>.json)의 발급 권한 */
+  credential: Address;
+  needles: string[];
+  log: (msg: string) => void;
+};
 
-const b64 = (s: string) => Buffer.from(s, "base64");
-
-async function programAccounts(rpc: Rpc, program: Address, group: string, filters?: unknown[]): Promise<Acct[]> {
-  const res = (await rpc.getProgramAccounts(program, {
-    encoding: "base64", commitment: "confirmed", ...(filters ? { filters: filters as never } : {}),
-  }).send()) as unknown as { pubkey: string; account: { data: [string, string] } }[];
-  return res.map((r) => ({ address: r.pubkey, group, data: b64(r.account.data[0]) }));
+/** 투명성 단언. 어긋난 곳의 설명 목록(비면 통과) */
+async function trustProblems(d: AuditChainDeps): Promise<string[]> {
+  const base = { commitment: COMMITMENT, encoding: 'base64' as const };
+  const cfg = (await d.rpc.getAccountInfo(await config2Pda(d.program), base).send()).value;
+  const cfgBytes = cfg ? bytesOf(cfg.data) : null;
+  if (!cfg || cfg.owner !== d.program || !cfgBytes || !CONFIG_V2_DISCRIMINATOR.every((b, i) => cfgBytes[i] === b)) {
+    return ['등록부 설정(config2)을 읽지 못함'];
+  }
+  const config = getConfigV2Decoder().decode(cfgBytes);
+  const problems: string[] = [];
+  if (config.credential !== d.credential) problems.push(`주소표의 발급 권한 ${d.credential}이 체인 설정(config2)의 ${config.credential}과 다름`);
+  const t = await readTrust(d.rpc, { program: d.program, credential: config.credential });
+  d.log(`발급 권한 ${t.credential}`);
+  d.log(`  발급 권한의 권한자 ${t.credentialAuthority || '(읽지 못함)'} / 기대 ${t.expectedAuthority}(등록부 authority PDA)`);
+  d.log(`  서명자 목록 [${t.authorizedSigners.join(', ')}] / 기대 [${t.attester}](attester PDA)`);
+  d.log(`  업그레이드 권한자 ${t.upgradeAuthority ?? '(없음: 고정됨)'}, 마지막 배포 시각 ${t.lastDeployAt === null ? '(모름)' : new Date(t.lastDeployAt * 1000).toISOString()}`);
+  if (t.credentialAuthority !== t.expectedAuthority) problems.push(`발급 권한의 권한자가 등록부 authority PDA가 아님(${t.credentialAuthority || '읽지 못함'})`);
+  if (t.authorizedSigners.length !== 1 || t.authorizedSigners[0] !== t.attester) problems.push(`발급 권한의 서명자 목록이 [attester]가 아님(${t.authorizedSigners.length}개)`);
+  return problems;
 }
 
-const memcmp = (offset: number, address: string) =>
-  ({ memcmp: { offset: BigInt(offset), bytes: address as Base58EncodedBytes, encoding: "base58" } });
+/** 검사 본체. 끝 값(0·1·2)을 돌려줌(process.exit은 부르는 쪽) */
+export async function runAuditChain(d: AuditChainDeps): Promise<number> {
+  const base = { encoding: 'base64' as const, commitment: COMMITMENT };
+  const registry = ((await d.rpc.getProgramAccounts(d.program, base).send()) as unknown as Wire[]).map(toAccount);
+  const [schemaFilters, attestationFilters] = sasCredentialFilters(d.credential);
+  const sasRead = async (filters: unknown[]) =>
+    ((await d.rpc.getProgramAccounts(SAS_PROGRAM_ADDRESS as Address, { ...base, filters }).send()) as unknown as Wire[]).map(toAccount);
+  const schemas = await sasRead(schemaFilters!);
+  const attestations = await sasRead(attestationFilters!);
+  const cred = (await d.rpc.getAccountInfo(d.credential, base).send()).value;
+  const sas = [...schemas, ...attestations];
+  if (cred) sas.push({ address: d.credential, data: bytesOf(cred.data) });
 
-// ───────────── 찾기 ─────────────
+  const seen = new Set<string>();
+  const accounts = [...registry, ...sas].filter((a) => (seen.has(a.address) ? false : (seen.add(a.address), true)));
+  d.log(`읽은 계정 ${accounts.length}건: 등록부 ${registry.length}건, 증명 규격(우리 발급 권한) ${sas.length}건(양식 ${schemas.length}, 기록 ${attestations.length}, 발급 권한 ${cred ? 1 : 0})`);
+  if (accounts.length === 0) {
+    d.log('읽은 계정이 없음: 주소표(addresses)나 접속 주소를 확인할 것');
+    return 2;
+  }
+  const hits = findNeedles(accounts, d.needles);
+  for (const h of hits) d.log(`  찾음: 계정 ${h.account} 자리 ${h.offset} 글 ${JSON.stringify(h.needle)}`);
+  d.log(`찾은 것 ${hits.length}건`);
 
-function search(accounts: Acct[], needles: Needle[]): Hit[] {
-  return accounts.flatMap((account) => findAll(account.data, needles).map((h) => ({ account, ...h })));
+  const problems = await trustProblems(d);
+  for (const p of problems) d.log(`  투명성 단언 실패: ${p}`);
+  d.log(`투명성 단언 ${problems.length === 0 ? '통과' : `실패 ${problems.length}건`}`);
+  return hits.length > 0 || problems.length > 0 ? 1 : 0;
 }
 
 async function main() {
-  const env = scriptEnv();
-  const conn = connect(env.rpcUrl);
-  console.log(`audit:chain (TC-N-01) · ${env.rpcUrl}${conn.local ? " (시험용 체인)" : ""} · 주소표 ${env.addressesFile}\n`);
-  const addrs = await readAddresses(conn, env.addressesFile);
-
-  // 1. 계정 내려받기
-  const registry = await programAccounts(conn.rpc, addrs.program, "등록부");
-  const records = await programAccounts(conn.rpc, SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS, "증명 규격 기록",
-    [memcmp(RECORD_ACCOUNT.offsets.credential, addrs.credential)]);
-  const schemas = await programAccounts(conn.rpc, SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS, "증명 규격 양식",
-    [memcmp(SCHEMA_CREDENTIAL_OFFSET, addrs.credential)]);
-  const credRaw = await accountBytes(conn.rpc, addrs.credential);
-  const credential: Acct[] = credRaw ? [{ address: addrs.credential, group: "증명 규격 발급 권한", data: Buffer.from(credRaw) }] : [];
-  // 같은 계정이 두 조건에 걸리면 한 번만 셈
-  const byAddr = new Map<string, Acct>();
-  for (const a of [...registry, ...credential, ...schemas, ...records]) if (!byAddr.has(a.address)) byAddr.set(a.address, a);
-  const accounts = [...byAddr.values()];
-  const bytes = accounts.reduce((n, a) => n + a.data.length, 0);
-  console.log("1. 내려받은 계정");
-  console.log(`  등록부 프로그램 ${addrs.program}: ${registry.length}개`);
-  console.log(`  증명 규격, 발급 권한 ${addrs.credential} 아래: 발급 권한 ${credential.length}, 양식 ${schemas.length}, 기록 ${records.length}`);
-  console.log(`  합계 ${accounts.length}개, ${bytes}바이트`);
-
-  // 2. 전제: 시연 자료가 올라가 있는가 (6번 탭 TC-N-01 "시연 자료를 전부 올린 뒤")
-  console.log("\n2. 시연 자료가 올라가 있는가");
-  const problems: string[] = [];
-  if (records.length === 0) problems.push("기록 계정이 하나도 없음");
-  if (credential.length === 0) problems.push("발급 권한 계정이 없음");
-  const keysDir = join(ROOT, "keys");
-  let seededAssets = 0;
-  if (DEMO_HOLDERS.every((h) => existsSync(join(keysDir, `${h.key}.json`)))) {
-    for (const a of DEMO_ASSETS) {
-      const holder = await loadKey(a.holder);
-      const pda = await assetPda(addrs.program, holder.address, idHash(a.assetType, a.rawId));
-      if (byAddr.has(pda)) seededAssets++;
-    }
-    console.log(`  시연 자산(seed) ${seededAssets}/${DEMO_ASSETS.length}건이 등록부 계정 안에 있음`);
-    if (seededAssets < DEMO_ASSETS.length) problems.push(`시연 자산 ${DEMO_ASSETS.length - seededAssets}건이 없음 (pnpm seed를 먼저)`);
-  } else {
-    console.log("  keys/에 보유자 열쇠가 없어 시연 자산의 주소를 계산하지 못함 (기록 수만 봄)");
-  }
-
-  // 3. 찾기
-  const needles = buildChainNeedles();
-  const kinds = (k: Kind) => new Set(needles.filter((n) => n.kind === k).map((n) => n.value)).size;
-  console.log(`\n3. 찾은 값 (scripts/lib/demo-data.ts): 회사 이름 ${kinds("회사 이름")}, 식별값 ${kinds("식별값")}, 금액 ${kinds("금액")} · 바이트 꼴 ${needles.length}가지`);
-  console.log("  회사 이름: 그대로·공백 없앰 (UTF-8, 영문 대소문자 무시)");
-  console.log("  식별값: 입력 그대로·normalizeId·붙임표를 공백으로 (영문 대소문자 무시)");
-  console.log("  금액: 숫자 글자, 쉼표 숫자 글자, u32·u64 정수(LE·BE)");
-  const hits = search(accounts, needles);
-  for (const h of hits)
-    console.log(`  [발견] ${h.needle.kind} "${h.needle.value}"(${h.needle.form}) → ${h.account.group} ${h.account.address} ${h.offset}번째 바이트`);
-  if (hits.some((h) => h.needle.form.startsWith("u32")))
-    console.log("  (u32 4바이트는 해시 속에서 우연히 같을 수 있음. 위치를 보고 사람이 확인)");
-
-  const summary = `요약: 계정 ${accounts.length}개(등록부 ${registry.length}, 증명 규격 ${credential.length + schemas.length + records.length}) · ${bytes}바이트 검사, ` +
-    `찾은 값 ${needles.length}가지, 발견 ${hits.length}건${problems.length ? `, 전제 안 됨: ${problems.join("; ")}` : ""}`;
-  console.log(`\n${summary}`);
-  process.exit(hits.length ? 1 : problems.length ? 2 : 0);
+  const extra = needlesFromArgs(process.argv.slice(2));
+  const cluster = await clusterOf(RPC_URL);
+  const addresses = loadAddresses(cluster) as { program: Address; credential: Address };
+  const seed = readSeed(cluster);
+  // seed 파일이 없거나 비어도 계획의 이름·식별값은 늘 찾음
+  const plan = seedPlan().holders;
+  // 1판 모양(issuers)과 2판 모양(holders·assets의 회사 이름·이메일·자산 이름, 2판 M3 D-M3-5)을 함께 찾음
+  const v1Assets = (seed.assets as { rawId?: string }[]).filter((x): x is { rawId: string } => typeof x.rawId === 'string');
+  const needles = [...new Set([
+    ...auditNeedles(
+      { issuers: { ...(seed.issuers ?? {}), ...Object.fromEntries(plan.map((h) => [h.key, h.name])) }, assets: [...v1Assets, ...plan.flatMap((h) => h.assets)] },
+      [depositAmountOf(readFileSync(DEPOSIT_CSV, 'utf8')), ...extra],
+    ),
+    ...auditNeedlesV2(seed as unknown as Parameters<typeof auditNeedlesV2>[0], seedPlanV2()),
+  ])];
+  console.log(`접속: ${redactUrl(RPC_URL)} (${cluster})`);
+  console.log(`찾을 글 ${needles.length}개: 보유자·회사 이름, 이메일, 자산 이름, 식별값(그대로·다듬은 것), deposit.csv 금액 칸, 더한 글 ${extra.length}개`);
+  const rpc = retryingRpc(getRpc(), RATE_LIMIT_RETRY) as unknown as JudgeRpcV2;
+  const code = await runAuditChain({ rpc, program: addresses.program, credential: addresses.credential, needles, log: (m) => console.log(m) });
+  process.exit(code);
 }
 
-main().catch((e) => { console.error(`실패: ${errText(e)}`); process.exit(2); });
+// 다른 곳(시험)에서 가져올 때는 돌지 않음
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => {
+    console.error(`검사를 하지 못함: ${e instanceof Error ? redactText(e.message) : String(e)}`);
+    process.exit(2);
+  });
+}

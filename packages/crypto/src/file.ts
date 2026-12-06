@@ -1,59 +1,55 @@
-// 7-1번 탭 7절 encryptBundle, decryptBundle (깨진 백틱 `encrypt``Bundle(``bytes)`을 바로잡은 이름, 점검 보고서 B-22)
-// 5번 탭 3.5절: AES-256-GCM, 파일 열쇠 32바이트와 초기값 12바이트를 올릴 때마다 새로 만듦.
-// 암호문 파일 = 글자 `PPR1` 4바이트 ‖ 초기값 12바이트 ‖ 암호화 결과(GCM 인증값 16바이트 포함).
-// 브라우저의 기본 암호 기능(crypto.subtle)만 쓴다. Node 22에서도 같은 코드가 돈다.
-import { CIPHER_MAGIC } from "@ppr/core";
-
-/** 암호문 파일의 머리 글자 (5번 탭 3.5절). 값은 core의 CIPHER_MAGIC 하나만 씀 (중계 서버의 API-04 검사와 같은 값) */
-const MAGIC = new TextEncoder().encode(CIPHER_MAGIC);
-const KEY_LEN = 32;
-const IV_LEN = 12;
-const TAG_LEN = 16;
-
-const subtle = () => globalThis.crypto.subtle;
-
-/** WebCrypto에 넘길 때 ArrayBuffer에 놓인 사본으로 맞춘다 */
-function buf(b: Uint8Array): Uint8Array<ArrayBuffer> {
-  return new Uint8Array(b);
-}
-
-async function aesKey(fileKey: Uint8Array, usage: "encrypt" | "decrypt"): Promise<CryptoKey> {
-  if (fileKey.length !== KEY_LEN) throw new Error("파일 열쇠는 32바이트여야 함");
-  return subtle().importKey("raw", buf(fileKey), { name: "AES-GCM" }, false, [usage]);
-}
-
 /**
- * ENC-04의 ②③: 증빙 묶음 파일(ZIP)의 바이트 전체를 잠근다.
- * 소금과 파일 이름은 묶음 안에 있어 따로 넣지 않는다.
- * @returns blob: 암호문 파일(`PPR1` ‖ 초기값 ‖ 결과), fileKey: 파일 열쇠 32바이트(wrapKey로 감싸 보냄)
+ * 증빙 묶음 잠그기·풀기(7-1번 7절 encryptBundle·decryptBundle, 5번 3.5절).
+ * 암호문 파일 = 글자 `PPR1` 4바이트 ‖ 초기값 12바이트 ‖ AES-256-GCM 결과(암호문 ‖ 꼬리표 16바이트).
+ * 파일 열쇠 32바이트와 초기값 12바이트는 잠글 때마다 crypto.getRandomValues로 새로 만든다. 계산은 crypto.subtle만 쓴다.
  */
-export async function encryptBundle(bytes: Uint8Array): Promise<{ blob: Uint8Array<ArrayBuffer>; fileKey: Uint8Array<ArrayBuffer> }> {
-  const fileKey = globalThis.crypto.getRandomValues(new Uint8Array(KEY_LEN));
-  const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_LEN));
-  const key = await aesKey(fileKey, "encrypt");
-  const ct = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv }, key, buf(bytes)));
-  const blob = new Uint8Array(MAGIC.length + IV_LEN + ct.length);
+import { asBuf, randomBytes, subtle } from './bytes';
+import { BlobFormatError, DecryptError } from './errors';
+
+export const BLOB_MAGIC = 'PPR1';
+export const IV_SIZE = 12;
+export const FILE_KEY_SIZE = 32;
+/** AES-GCM 꼬리표 128비트 */
+export const GCM_TAG_SIZE = 16;
+/** 암호문 파일 길이 - 묶음 길이 = 4 + 12 + 16 */
+export const BLOB_OVERHEAD = BLOB_MAGIC.length + IV_SIZE + GCM_TAG_SIZE;
+
+const MAGIC = new TextEncoder().encode(BLOB_MAGIC);
+const AES_GCM = (iv: Uint8Array<ArrayBuffer>): AesGcmParams => ({ name: 'AES-GCM', iv, tagLength: GCM_TAG_SIZE * 8 });
+
+/** 묶음 n바이트를 잠근 암호문 파일의 길이(n + 32). 한도(HANDOFF_MAX_BYTES)를 잠그기 전에 견주는 데 씀(P4-19) */
+export function encryptedSize(bundleLength: number): number {
+  if (!Number.isSafeInteger(bundleLength) || bundleLength < 0) throw new RangeError('묶음 길이는 0 이상의 정수여야 합니다.');
+  return bundleLength + BLOB_OVERHEAD;
+}
+
+/** ① 파일 열쇠 32·초기값 12를 새로 ② 묶음 바이트 전체를 AES-256-GCM으로 ③ PPR1 ‖ 초기값 ‖ 결과. 암호문과 파일 열쇠를 돌려줌 */
+export async function encryptBundle(bytes: Uint8Array): Promise<{ blob: Uint8Array; fileKey: Uint8Array }> {
+  const fileKey = randomBytes(FILE_KEY_SIZE);
+  const iv = randomBytes(IV_SIZE);
+  const key = await subtle().importKey('raw', fileKey, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await subtle().encrypt(AES_GCM(iv), key, asBuf(bytes)));
+  const blob = new Uint8Array(MAGIC.length + IV_SIZE + ct.length);
   blob.set(MAGIC, 0);
   blob.set(iv, MAGIC.length);
-  blob.set(ct, MAGIC.length + IV_LEN);
+  blob.set(ct, MAGIC.length + IV_SIZE);
   return { blob, fileKey };
 }
 
 /**
- * ENC-05의 ②: encryptBundle의 반대. 앞 4바이트가 `PPR1`이 아니면 오류.
- * 파일 열쇠가 다르거나 암호문이 한 바이트라도 바뀌면 GCM 인증이 깨져 오류가 난다.
- * @returns 증빙 묶음 파일의 바이트
+ * encryptBundle의 반대. 앞 4바이트가 PPR1이 아니거나 32바이트보다 짧으면 BlobFormatError(풀어 보지 않음).
+ * 파일 열쇠가 32바이트가 아니거나 꼬리표가 맞지 않으면 DecryptError(부분 평문을 돌려주지 않음).
  */
-export async function decryptBundle(blob: Uint8Array, fileKey: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
-  if (blob.length < MAGIC.length || MAGIC.some((b, i) => blob[i] !== b)) {
-    throw new Error(`암호문 파일이 아님: 앞 ${MAGIC.length}바이트가 ${CIPHER_MAGIC}이 아님`);
-  }
-  if (blob.length < MAGIC.length + IV_LEN + TAG_LEN) throw new Error("암호문 파일이 너무 짧음");
-  const iv = buf(blob.subarray(MAGIC.length, MAGIC.length + IV_LEN));
-  const key = await aesKey(fileKey, "decrypt");
+export async function decryptBundle(blob: Uint8Array, fileKey: Uint8Array): Promise<Uint8Array> {
+  if (blob.length < MAGIC.length || !MAGIC.every((b, i) => blob[i] === b)) throw new BlobFormatError();
+  if (blob.length < BLOB_OVERHEAD) throw new BlobFormatError('전달함 파일이 너무 짧습니다.');
+  if (fileKey.length !== FILE_KEY_SIZE) throw new DecryptError();
+  const iv = blob.slice(MAGIC.length, MAGIC.length + IV_SIZE);
+  const ct = blob.subarray(MAGIC.length + IV_SIZE);
   try {
-    return new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv }, key, buf(blob.subarray(MAGIC.length + IV_LEN))));
+    const key = await subtle().importKey('raw', asBuf(fileKey), 'AES-GCM', false, ['decrypt']);
+    return new Uint8Array(await subtle().decrypt(AES_GCM(iv), key, asBuf(ct)));
   } catch {
-    throw new Error("풀 수 없음: 파일 열쇠가 다르거나 암호문이 바뀜");
+    throw new DecryptError();
   }
 }

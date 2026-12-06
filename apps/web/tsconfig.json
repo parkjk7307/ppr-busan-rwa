@@ -1,14 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["dom", "dom.iterable", "es2022"],
     "jsx": "react-jsx",
-    "allowJs": false,
-    "isolatedModules": true,
-    "incremental": false,
-    "plugins": [{ "name": "next" }],
-    "paths": { "@/*": ["./*"] }
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"]
   },
-  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules", "out", ".next/dev"]
+  "include": ["types", "lib", "test", "app", "components", "e2e", "vitest.config.ts", "next.config.ts", "playwright.config.ts"]
 }
