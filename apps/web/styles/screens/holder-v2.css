@@ -256,3 +256,11 @@
   .hv-dl { grid-template-columns: 1fr; gap: 2px 0; }
   .hv-dl dd { margin-bottom: 8px; }
 }
+
+/* 샘플 파일로 해 보기(데모 모드, D-LIVE-20) */
+.hv-sample {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}

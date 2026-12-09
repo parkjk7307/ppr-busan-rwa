@@ -4,10 +4,13 @@
 // - 연락 중: 보냈어요 → 받아 줬어요 → 꾸러미 받았어요(글자 + 칸 모양), 수락 뒤 보유자의 연락 방법, "받은 꾸러미 열기"
 // - 지난 업체: 제외한 자산 + 나만 보는 메모(고객사에게 알리지 않음, 다른 사람도 못 봄), 다시 보기(저장함으로)
 // - 자료: 서버 줄(GET /api/sourcing) + 둘러보기 카드(lib/assets.ts) + 보낸 연락 요청(GET /api/contact-requests?role=viewer)
-// 이름표: sourcing-tab-saved·contacting·past, sourcing-row(data-asset), sourcing-compare-pick, sourcing-compare-go, sourcing-alert-switch, sourcing-exclude, sourcing-restore, sourcing-memo, open-bundle
+// - "노선 색" 테마(D-LIVE-24): 줄 머리에 자산 종류의 노선 색 표시, 연락 중은 세 역(보냈어요 → 받아 줬어요 → 꾸러미 받았어요)을 노선 위에 그림
+//   (채운 역 = 지남, 빈 역 = 아직. 역마다 글과 시각을 함께 적음), 탭은 밑줄 탭 모양
+// - 와이어플로우 "증권사 5"·"내 소싱 저장함"(D-LIVE-29): 저장함은 표 한 장(고르기·자산·최근 12달 점·새 문서·마지막 올림·알림·단추) + 아래 먹색 고른 곳 띠,
+//   연락 중은 왼쪽 자산 줄(sourcing-pick) / 오른쪽 고른 자산의 진행 상황(sourcing-row). 안내 한 줄은 탭 아래로
+// 이름표: sourcing-pick(연락 중 왼쪽 줄, data-asset), sourcing-steps(연락 중의 세 역), sourcing-tab-saved·contacting·past, sourcing-row(data-asset), sourcing-compare-pick, sourcing-compare-go, sourcing-alert-switch, sourcing-exclude, sourcing-restore, sourcing-memo, open-bundle
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import Lock from '@neaticons/react/sharp-stroke/lock';
 import Package from '@neaticons/react/sharp-stroke/package';
 import { COPY, t } from '../../lib/copy';
 import type { ContactRequestRow } from '../../lib/api';
@@ -16,6 +19,9 @@ import { toggleTray, useTray } from '../../lib/compare-tray';
 import { uiErrorText } from '../../lib/errors';
 import { toCard, type MarketCard } from '../../lib/market-view';
 import { pickText, toSourcingView, type ContactView, type PastView, type SavedView, type ChainRecords, type SourcingData, type SourcingView } from '../../lib/sourcing-view';
+import { lineStyle } from '../../lib/category-line';
+import { LineBadge } from '../../components/market/LineMark';
+import { lineStripOf } from '../../lib/line-strip';
 import { useAccount } from '../../components/AccountProvider';
 import { useSourcing } from '../../components/useSourcing';
 
@@ -29,7 +35,6 @@ export default function SourcingPage() {
     <div className="market-page sourcing-page">
       <header className="sg-head">
         <h1 className="page-title">{COPY.sourcing.title}</h1>
-        {firm && <p className="mk-sub num">{COPY.sourcing.lead}</p>}
       </header>
       {!ready ? <p className="muted-line" role="status">{COPY.common.loading}</p>
         : !firm ? (
@@ -64,6 +69,7 @@ function Body() {
   useEffect(() => { void load(); }, [load]);
 
   const view: SourcingView | null = useMemo(() => (loaded ? toSourcingView(loaded) : null), [loaded]);
+  const cardOf = useMemo(() => new Map((loaded?.cards ?? []).map((c) => [c.asset as string, c])), [loaded]);
   const act = async (fn: () => Promise<unknown>, after?: string) => {
     try {
       await fn();
@@ -88,9 +94,9 @@ function Body() {
             ))}
           </div>
           {note && <p className="mk-note" role="status">{note}</p>}
-          {tab === 'saved' && <Saved rows={view.saved} act={act} setNote={setNote} />}
-          {tab === 'contacting' && <Contacting rows={view.contacts} act={act} />}
-          {tab === 'past' && <Past rows={view.past} act={act} />}
+          {tab === 'saved' && <Saved rows={view.saved} act={act} setNote={setNote} cardOf={cardOf} />}
+          {tab === 'contacting' && <Contacting rows={view.contacts} act={act} cardOf={cardOf} />}
+          {tab === 'past' && <Past rows={view.past} act={act} cardOf={cardOf} />}
         </>
       )}
     </>
@@ -98,30 +104,6 @@ function Body() {
 }
 
 type Act = (fn: () => Promise<unknown>, after?: string) => Promise<void>;
-
-function Head({ r }: { r: SavedView }) {
-  return (
-    <div className="sg-ident">
-      <span className="sg-tags">
-        <span className="mk-pill" title={r.asset}><i aria-hidden="true" /><span className="mk-mono">{r.short}</span></span>
-        {r.type && <span className="mk-cat">{r.type}</span>}
-      </span>
-      <Link href={`/asset/${encodeURIComponent(r.asset)}`} className="sg-name" data-user-text="">{r.name}</Link>
-      <span className="mk-sub" data-user-text="">{r.company}</span>
-    </div>
-  );
-}
-
-function News({ r }: { r: SavedView }) {
-  return (
-    <div className="sg-news">
-      {r.hasNew
-        ? <span className="sg-new num" data-testid="sourcing-new">{r.newText}</span>
-        : <span className="sg-none" data-testid="sourcing-new">{r.newText}</span>}
-      <span className="num mk-sub">{r.lastText}</span>
-    </div>
-  );
-}
 
 function AlertSwitch({ r, act }: { r: SavedView; act: Act }) {
   const api = useSourcing();
@@ -140,42 +122,79 @@ function AlertSwitch({ r, act }: { r: SavedView; act: Act }) {
   );
 }
 
-function Saved({ rows, act, setNote }: { rows: SavedView[]; act: Act; setNote(t: string | null): void }) {
+type CardOf = Map<string, MarketCard>;
+
+/** 줄의 작은 글: 자산 종류 · 지역(와이어플로우). 카드를 못 찾으면 종류만 */
+function Sub({ r, card }: { r: SavedView; card: MarketCard | undefined }) {
+  return (
+    <span className="mk-sub sg-ident-sub">
+      {r.type && <span>{r.type}</span>}
+      {card && <span data-user-text="">{card.region}</span>}
+    </span>
+  );
+}
+
+function Saved({ rows, act, setNote, cardOf }: { rows: SavedView[]; act: Act; setNote(t: string | null): void; cardOf: CardOf }) {
   const api = useSourcing();
   const tray = useTray();
-  const picked = rows.filter((r) => tray.includes(r.asset)).length;
-  const can = picked >= 2 && picked <= 3;
+  const pickedRows = rows.filter((r) => tray.includes(r.asset));
+  const can = pickedRows.length >= 2 && pickedRows.length <= 3;
   return (
     <section aria-label={COPY.sourcing.tabSaved} className="sg-section">
-      <div className="mk-panel sg-pickbar">
-        <span className="num sg-pick-text" data-testid="sourcing-pick-text">{pickText(tray.length)}</span>
+      <p className="mk-sub num sg-lead">{COPY.sourcing.lead}</p>
+      {rows.length === 0 ? <p className="mk-panel sg-empty">{COPY.sourcing.savedEmpty}</p> : (
+        <div className="mk-panel sg-table">
+          <div className="sg-table-head">
+            <h2 className="num">{t(COPY.sourcing.savedCount, { count: rows.length })}</h2>
+            <span className="mk-sub">{COPY.sourcing.pickHint}</span>
+          </div>
+          <ul className="sg-rows">
+            {rows.map((r) => {
+              const card = cardOf.get(r.asset);
+              const line = card ? lineStripOf(card) : null;
+              return (
+                <li key={r.asset} className="sg-trow" data-testid="sourcing-row" data-asset={r.asset} style={r.category !== null ? lineStyle(r.category) : undefined}>
+                  <label className="sg-pick">
+                    <input
+                      type="checkbox"
+                      checked={tray.includes(r.asset)}
+                      data-testid="sourcing-compare-pick"
+                      onChange={() => { if (toggleTray(r.asset) === 'full') setNote(COPY.sourcing.pickFull); }}
+                    />
+                    <span className="visually-hidden">{t(COPY.sourcing.pickAria, { name: r.name })}</span>
+                  </label>
+                  <div className="sg-ident">
+                    {r.category !== null && <LineBadge category={r.category} />}
+                    <span className="sg-ident-text">
+                      <Link href={`/asset/${encodeURIComponent(r.asset)}`} className="sg-name" data-user-text="">{r.name}</Link>
+                      <Sub r={r} card={card} />
+                    </span>
+                  </div>
+                  <span className="cmp-dots" aria-hidden="true">
+                    {line?.cells.map((x) => <i key={`${x.y}-${x.m}`} className="bw-st" data-on={x.on ? 'true' : 'false'} />)}
+                  </span>
+                  {r.hasNew
+                    ? <span className="sg-new num" data-testid="sourcing-new">{r.newText}</span>
+                    : <span className="sg-none" data-testid="sourcing-new">{r.newText}</span>}
+                  <span className="num mk-sub">{r.lastText}</span>
+                  <AlertSwitch r={r} act={act} />
+                  <span className="sg-acts">
+                    <Link href={`/asset/${encodeURIComponent(r.asset)}#contact`} className="mk-line-btn">{COPY.sourcing.contactAgain}</Link>
+                    <button type="button" className="mk-line-btn" data-testid="sourcing-exclude" onClick={() => act(() => api.exclude(r.asset))}>{COPY.sourcing.exclude}</button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      <div className="sg-pickbar" data-on={pickedRows.length > 0 ? 'true' : 'false'}>
+        <strong className="num sg-pick-text" data-testid="sourcing-pick-text">{pickText(tray.length)}</strong>
+        <span className="sg-pick-names" data-user-text="">{pickedRows.map((r) => r.name).join(' · ')}</span>
         {can
-          ? <Link href="/compare" className="mk-main-btn" data-testid="sourcing-compare-go">{COPY.sourcing.compareGo}</Link>
-          : <button type="button" className="sg-off" disabled data-testid="sourcing-compare-go">{COPY.sourcing.compareGo}</button>}
+          ? <Link href="/compare" className="sg-pick-go" data-testid="sourcing-compare-go">{COPY.sourcing.compareGo}</Link>
+          : <button type="button" className="sg-pick-go" disabled data-testid="sourcing-compare-go">{COPY.sourcing.compareGo}</button>}
       </div>
-      {rows.length === 0 && <p className="mk-panel sg-empty">{COPY.sourcing.savedEmpty}</p>}
-      <ul className="sg-list">
-        {rows.map((r) => (
-          <li key={r.asset} className="mk-panel sg-row" data-testid="sourcing-row" data-asset={r.asset}>
-            <label className="sg-pick">
-              <input
-                type="checkbox"
-                checked={tray.includes(r.asset)}
-                data-testid="sourcing-compare-pick"
-                onChange={() => { if (toggleTray(r.asset) === 'full') setNote(COPY.sourcing.pickFull); }}
-              />
-              <span className="visually-hidden">{t(COPY.sourcing.pickAria, { name: r.name })}</span>
-            </label>
-            <Head r={r} />
-            <News r={r} />
-            <AlertSwitch r={r} act={act} />
-            <span className="sg-acts">
-              <Link href={`/asset/${encodeURIComponent(r.asset)}#contact`} className="mk-line-btn">{COPY.sourcing.contactAgain}</Link>
-              <button type="button" className="mk-line-btn" data-testid="sourcing-exclude" onClick={() => act(() => api.exclude(r.asset))}>{COPY.sourcing.exclude}</button>
-            </span>
-          </li>
-        ))}
-      </ul>
       <p className="mk-sub">{COPY.sourcing.savedHint}</p>
     </section>
   );
@@ -191,54 +210,113 @@ function StateMark({ state }: { state: ContactView['state'] }) {
   );
 }
 
-function Contacting({ rows, act }: { rows: ContactView[]; act: Act }) {
+/** 연락 중(와이어플로우 "증권사 5"): 왼쪽에 연락 요청을 보낸 자산 줄, 오른쪽에 고른 자산의 진행 상황 */
+function Contacting({ rows, act, cardOf }: { rows: ContactView[]; act: Act; cardOf: CardOf }) {
+  const api = useSourcing();
+  const [picked, setPicked] = useState<string | null>(null);
+  const cur = rows.find((r) => r.asset === picked) ?? rows[0] ?? null;
+  if (rows.length === 0) {
+    return (
+      <section aria-label={COPY.sourcing.tabContacting} className="sg-section">
+        <p className="mk-panel sg-empty">{COPY.sourcing.contactingEmpty}</p>
+      </section>
+    );
+  }
+  const card = cur ? cardOf.get(cur.asset) : undefined;
   return (
-    <section aria-label={COPY.sourcing.tabContacting} className="sg-section">
-      <div className="sg-legend mk-sub">
-        {(['sent', 'accepted', 'bundle'] as const).map((s) => (
-          <span key={s} className="sg-legend-item"><StateMark state={s} /></span>
-        ))}
+    <section aria-label={COPY.sourcing.tabContacting} className="sg-md">
+      <div className="sg-md-side">
+        <ul className="sg-md-list">
+          {rows.map((r) => (
+            <li key={r.asset}>
+              <button
+                type="button" className="sg-md-item" aria-pressed={cur?.asset === r.asset}
+                data-testid="sourcing-pick" data-asset={r.asset} data-contact={r.state}
+                onClick={() => setPicked(r.asset)}
+              >
+                {r.category !== null && <LineBadge category={r.category} />}
+                <span className="sg-ident-text">
+                  <strong data-user-text="">{r.name}</strong>
+                  <Sub r={r} card={cardOf.get(r.asset)} />
+                </span>
+                <StateMark state={r.state} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="mk-sub">{COPY.sourcing.contactingHint}</p>
       </div>
-      {rows.length === 0 && <p className="mk-panel sg-empty">{COPY.sourcing.contactingEmpty}</p>}
-      <ul className="sg-list">
-        {rows.map((r) => (
-          <li key={r.asset} className="mk-panel sg-row sg-row-top" data-testid="sourcing-row" data-asset={r.asset} data-contact={r.state}>
-            <div className="sg-id sg-id-wide">
-              <StateMark state={r.state} />
-              <Head r={r} />
-              <span className="num mk-sub" data-testid="sourcing-timeline">{r.timeline}</span>
-              {r.contactText !== null && <span className="sg-contact num" data-testid="sourcing-contact" data-user-text="">{r.contactText}</span>}
-              {r.state === 'bundle' && r.requestId !== null && (
-                // 받은 꾸러미(2판 M2): 열자마자 받아서 이 브라우저에서 공개 장부와 맞춰 봄
-                <Link href={`/sourcing/receive?id=${r.requestId}`} className="mk-main-btn mk-self-start" data-testid="open-bundle">{COPY.sourcing.openBundle}</Link>
-              )}
+      {cur && (
+        <article
+          className="mk-panel sg-md-detail" data-testid="sourcing-row" data-asset={cur.asset} data-contact={cur.state}
+          style={cur.category !== null ? lineStyle(cur.category) : undefined}
+        >
+          <p className="dv-kicker">
+            {cur.category !== null && <LineBadge category={cur.category} />}
+            <strong>{cur.type}</strong>
+            <span className="dv-kicker-meta">
+              {card && <><span data-user-text="">{card.region}</span> · </>}<span data-user-text="">{cur.company}</span>
+            </span>
+          </p>
+          <h2 className="sg-md-name" data-user-text="">{cur.name}</h2>
+          <ol className="sg-steps num" data-testid="sourcing-steps">
+            {cur.steps.map((x) => (
+              <li key={x.key} data-done={x.done ? 'true' : 'false'}>
+                <i className="bw-st" data-on={x.done ? 'true' : 'false'} aria-hidden="true" />
+                <strong>{x.label}</strong>
+                <span className="mk-sub">{x.text}</span>
+              </li>
+            ))}
+          </ol>
+          {cur.contactText !== null && (
+            <div className="sg-md-contact">
+              <span className="mk-sub">{COPY.sourcing.contactBoxTitle}</span>
+              <span className="num" data-testid="sourcing-contact" data-user-text="">{cur.contactText}</span>
+              <span className="mk-sub">{COPY.scr06.contactExpiry}</span>
             </div>
-            <div className="sg-side">
-              <News r={r} />
-              <AlertSwitch r={r} act={act} />
-            </div>
-          </li>
-        ))}
-      </ul>
+          )}
+          <div className="sg-md-acts">
+            {cur.state === 'bundle' && cur.requestId !== null && (
+              // 받은 꾸러미(2판 M2): 열자마자 받아서 이 브라우저에서 공개 장부와 맞춰 봄
+              <Link href={`/sourcing/receive?id=${cur.requestId}`} className="mk-main-btn" data-testid="open-bundle">{COPY.sourcing.openBundle}</Link>
+            )}
+            <Link href={`/asset/${encodeURIComponent(cur.asset)}`} className="mk-line-btn">{COPY.sourcing.viewAsset}</Link>
+            <AlertSwitch r={cur} act={act} />
+            <button type="button" className="mk-line-btn sg-md-out" data-testid="sourcing-exclude" onClick={() => act(() => api.exclude(cur.asset))}>{COPY.sourcing.exclude}</button>
+          </div>
+        </article>
+      )}
     </section>
   );
 }
 
-function PastRow({ r, act }: { r: PastView; act: Act }) {
+function PastRow({ r, act, card }: { r: PastView; act: Act; card: MarketCard | undefined }) {
   const api = useSourcing();
   const [memo, setMemo] = useState(r.memo);
   const id = `memo-${r.asset}`;
   return (
-    <li className="mk-panel sg-row sg-row-top" data-testid="sourcing-row" data-asset={r.asset}>
-      <div className="sg-id">
-        <Head r={r} />
+    <li className="mk-panel sg-past" data-testid="sourcing-row" data-asset={r.asset} style={r.category !== null ? lineStyle(r.category) : undefined}>
+      <div className="sg-past-main">
+        <p className="dv-kicker">
+          {r.category !== null && <LineBadge category={r.category} />}
+          <strong>{r.type}</strong>
+          <span className="dv-kicker-meta">
+            {card && <><span data-user-text="">{card.region}</span> · </>}<span data-user-text="">{r.company}</span>
+          </span>
+        </p>
+        <h2 className="sg-md-name" data-user-text="">{r.name}</h2>
         <span className="num mk-sub">{r.outAtText}</span>
+        <div className="sg-md-acts">
+          <button type="button" className="mk-main-btn" data-testid="sourcing-restore" onClick={() => act(() => api.restore(r.asset))}>{COPY.sourcing.restore}</button>
+          <Link href={`/asset/${encodeURIComponent(r.asset)}`} className="mk-line-btn">{COPY.sourcing.viewAsset}</Link>
+        </div>
+        <span className="mk-sub">{COPY.sourcing.restoreNote}</span>
       </div>
       <div className="sg-memo">
         <label htmlFor={id}>{COPY.sourcing.memoLabel} <span className="mk-sub">{COPY.sourcing.memoOptional}</span></label>
         <textarea
           id={id}
-          rows={2}
+          rows={3}
           value={memo}
           placeholder={COPY.sourcing.memoPlaceholder}
           data-testid="sourcing-memo"
@@ -247,21 +325,16 @@ function PastRow({ r, act }: { r: PastView; act: Act }) {
           onBlur={() => { if (memo !== r.memo) void act(() => api.exclude(r.asset, memo), COPY.sourcing.memoSaved); }}
         />
       </div>
-      <button type="button" className="mk-line-btn" data-testid="sourcing-restore" onClick={() => act(() => api.restore(r.asset))}>{COPY.sourcing.restore}</button>
     </li>
   );
 }
 
-function Past({ rows, act }: { rows: PastView[]; act: Act }) {
+function Past({ rows, act, cardOf }: { rows: PastView[]; act: Act; cardOf: CardOf }) {
   return (
     <section aria-label={COPY.sourcing.tabPast} className="sg-section">
-      <div className="sg-private" data-testid="sourcing-private-note">
-        <Lock size={22} aria-hidden="true" />
-        <p><strong>{COPY.sourcing.pastNoteStrong}</strong>{COPY.sourcing.pastNote}</p>
-      </div>
+      <p className="sg-private-line" data-testid="sourcing-private-note"><strong>{COPY.sourcing.pastNoteStrong}</strong>{COPY.sourcing.pastNote}</p>
       {rows.length === 0 && <p className="mk-panel sg-empty">{COPY.sourcing.pastEmpty}</p>}
-      <ul className="sg-list">{rows.map((r) => <PastRow key={r.asset} r={r} act={act} />)}</ul>
-      <p className="mk-sub">{COPY.sourcing.restoreNote}</p>
+      <ul className="sg-list">{rows.map((r) => <PastRow key={r.asset} r={r} act={act} card={cardOf.get(r.asset)} />)}</ul>
     </section>
   );
 }

@@ -6,6 +6,7 @@ import type { Db } from './db';
 import type { Clock } from './clock';
 import { HttpError, registerAuth } from './auth';
 import { AssetCache, registerAssets } from './assets';
+import { snapshotRpc } from './snapshot-rpc';
 import { chainConfigReader } from './chain-config';
 import { registerIssuers } from './issuers';
 import { registerAccounts } from './accounts';
@@ -40,6 +41,11 @@ export interface ServerDeps {
   relayResendMs?: number;
   /** GET /api/assets*의 접속지별 1분 한도(없으면 120) */
   assetsRatePerMin?: number;
+  /**
+   * 조회(API-02·03)의 체인 읽기를 "통째로 읽어 두고 그 안에서 찾기"로(src/snapshot-rpc.ts, live-demo D-LIVE-35).
+   * PPR_READ_SNAPSHOT=1일 때만. 공개 개발망 RPC처럼 호출 한도가 낮은 곳에서 씀
+   */
+  readSnapshot?: boolean;
   relayInspectLimits?: InspectLimits;
   /** API-06~08의 1분 한도(API-06은 접속지별, API-07·08은 지갑별. 없으면 CONTACT_PER_IP_PER_MIN). 주면 전달함 API-04·05·11의 지갑별 한도도 이 값(없으면 HANDOFF_PER_WALLET_PER_MIN). 시험에서만 바꿈 */
   contactRatePerMin?: number;
@@ -107,8 +113,13 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // 내 소싱(저장·제외·알림, 2판 S3)
   registerSourcing(app, { db: deps.db, clock: deps.clock, testMode: deps.testMode });
   const cache = new AssetCache(deps.clock);
+  // 조회의 체인 읽기(D-LIVE-35): 켜면 판정기에 넘기는 rpc를 통째로 읽어 두는 것으로 감쌈. 거래가 확정되면 읽어 둔 것도 버림
+  const readRpc = deps.readSnapshot && deps.rpc && chainConfig
+    ? snapshotRpc(deps.rpc as never, { program: async () => (await chainConfig()).program, clock: deps.clock, log: deps.log })
+    : null;
   // 자산 등록이 성공하면 임시 저장을 모두 지움: 같은 식별값의 다른 자산들의 중복 수도 바뀌기 때문(P2 코드 리뷰 4)
   const onRecorded = (a: Address, info?: { kinds: readonly RegistryKind[] }) => {
+    readRpc?.invalidate();
     if (info?.kinds.includes('registerAsset')) cache.clear();
     else cache.evict(a);
     deps.onRecorded?.(a);
@@ -139,7 +150,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   if (deps.testMode === true) {
     app.post('/api/test/cleanup', async () => runAllCleanup(deps.db, deps.clock.now(), deps.handoffDir));
   }
-  if (deps.rpc && chainConfig) registerAssets(app, { rpc: deps.rpc, clock: deps.clock, chainConfig, cache, db: deps.db, ratePerMin: deps.assetsRatePerMin, log: deps.log });
+  if (deps.rpc && chainConfig) registerAssets(app, { rpc: (readRpc ?? deps.rpc) as typeof deps.rpc, clock: deps.clock, chainConfig, cache, db: deps.db, ratePerMin: deps.assetsRatePerMin, log: deps.log });
   // 체인 접속과 서버 열쇠가 있을 때만 거래 중계를 엶(본인 확인만 시험할 때는 둘 다 null)
   if (deps.rpc && deps.feePayer) {
     registerRelay(app, {

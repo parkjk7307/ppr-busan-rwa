@@ -5,6 +5,8 @@ export interface RelayConfig {
   feePayerKeyFile: string;
   addressesFile: string;
   port: number;
+  /** 듣는 주소(RELAY_HOST). 없으면 127.0.0.1(내 컴퓨터만), 컨테이너 배포는 0.0.0.0 */
+  host: string;
   dbPath: string;
   /** 전달함 파일 폴더(HANDOFF_DIR, P4-17). 없으면 dbPath의 폴더 아래 handoffs */
   handoffDir: string;
@@ -27,6 +29,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RelayConfig {
     feePayerKeyFile: env.FEE_PAYER_KEY_FILE ?? '',
     addressesFile: env.ADDRESSES_FILE ?? '',
     port: Number(env.RELAY_PORT ?? 8787),
+    host: env.RELAY_HOST || '127.0.0.1',
     dbPath,
     // scripts/lib/audit.ts handoffDirFrom과 같은 규칙(audit:server가 같은 폴더를 읽음)
     handoffDir: env.HANDOFF_DIR ? env.HANDOFF_DIR : join(dirname(dbPath), 'handoffs'),

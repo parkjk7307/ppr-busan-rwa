@@ -42,7 +42,7 @@ import {
 } from "../instructions";
 
 export const REGISTRY_PROGRAM_ADDRESS =
-  "C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF" as Address<"C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF">;
+  "FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8" as Address<"FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8">;
 
 export enum RegistryAccount {
   AssetLink,
@@ -261,7 +261,7 @@ export function identifyRegistryInstruction(
 }
 
 export type ParsedRegistryInstruction<
-  TProgram extends string = "C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF",
+  TProgram extends string = "FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8",
 > =
   | ({
       instructionType: RegistryInstruction.AcceptAdmin;

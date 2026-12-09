@@ -139,11 +139,18 @@ test.describe.serial('시연 대본 2판(7-3번 E2E-01 → 02 → 05 → 03 → 
         await expect(page.getByTestId('asset-row').first()).toBeVisible({ timeout: 30_000 });
         await caption(page, 1, '1-1');
         await assertScreen(page, '1-1 둘러보기');
-        await page.locator('aside.mk-rail label.mk-ck').nth(LIQUOR - 1).locator('input').check();
+        // 거르기 단추 줄(세 칸 작업대, D-LIVE-23): "자산 종류" 단추 → 고르는 상자
+        await page.locator('[data-testid="filter-chip"][data-group="category"]').click();
+        await page.getByTestId('filter-menu').locator('label.mk-ck').nth(LIQUOR - 1).locator('input').check();
+        await page.keyboard.press('Escape');
         const row = page.locator(`[data-testid="asset-row"][data-asset="${asset.address}"]`);
         await expect(row).toBeVisible();
         await assertScreen(page, '1-1 거른 목록');
+        // 줄을 누르면 가운데 칸에서 살펴보고, "자세히 보기"로 자산 상세
         await row.locator('.mk-card-link').click();
+        const pane = page.locator(`[data-testid="asset-preview"][data-asset="${asset.address}"]`);
+        await expect(pane).toBeVisible();
+        await pane.getByTestId('preview-detail').click();
         await expect(page).toHaveURL(new RegExp(`/asset/${asset.address}$`));
         await expect(page.getByTestId('required-docs')).toBeVisible({ timeout: 30_000 });
       });
@@ -324,6 +331,7 @@ test.describe.serial('시연 대본 2판(7-3번 E2E-01 → 02 → 05 → 03 → 
         await expect(f.getByTestId('contact-request-sent')).toBeVisible({ timeout: 30_000 });
         await f.goto('/sourcing');
         await f.getByTestId('sourcing-tab-contacting').click();
+        await f.locator(`[data-testid="sourcing-pick"][data-asset="${asset.address}"]`).click(); // 연락 중: 왼쪽 줄을 눌러 고름(D-LIVE-29)
         const row = f.locator(`[data-testid="sourcing-row"][data-asset="${asset.address}"]`);
         await expect(row).toHaveAttribute('data-contact', 'sent', { timeout: 30_000 });
         await caption(f, 5, '5-2');
@@ -353,6 +361,7 @@ test.describe.serial('시연 대본 2판(7-3번 E2E-01 → 02 → 05 → 03 → 
       await test.step('5-5 증권사 창: 연락 방법 글자 그대로, 받은 꾸러미 열자마자 맞춰 봄 → 모두 같아요 + 안내 문장', async () => {
         await f.goto('/sourcing');
         await f.getByTestId('sourcing-tab-contacting').click();
+        await f.locator(`[data-testid="sourcing-pick"][data-asset="${asset.address}"]`).click(); // 연락 중: 왼쪽 줄을 눌러 고름(D-LIVE-29)
         const row = f.locator(`[data-testid="sourcing-row"][data-asset="${asset.address}"]`);
         await expect(row.getByTestId('sourcing-contact')).toContainText(contact, { timeout: 30_000 });
         await assertScreen(f, '5-5 내 소싱');

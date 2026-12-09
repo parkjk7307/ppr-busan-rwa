@@ -1,6 +1,8 @@
 'use client';
 // 내 자산(2판 M1, 캔버스 Upload). 승인된 고객사(보유자) 계정 + 이 기기의 서명 열쇠 + 체인에 등록된 열쇠일 때(HolderShell).
-// - 머리: h1 "내 자산", 한 줄, 주 동작 "문서 올리기", 그 옆 "자산 등록하기"(옛 SCR-04 흐름을 2판으로: 종류 → 이름과 지역 → 식별값 → 확인 → 등록).
+// - 와이어플로우 "고객사 가"(D-LIVE-28): 머리에는 "자산 등록하기"만, 그 아래 받은 연락 요청 띠(기다리는 요청이 있을 때), 카드마다 [문서 올리기][자산 화면 보기],
+//   왼쪽에 최근 12달 노선, 오른쪽에 아직 없는 필수 문서만(모두 있으면 한 줄). 최근에 올린 문서 칸은 뺌(올린 문서 메뉴가 대신함).
+// - (옛) 머리: h1 "내 자산", 한 줄, "자산 등록하기"(옛 SCR-04 흐름을 2판으로: 종류 → 이름과 지역 → 식별값 → 확인 → 등록).
 // - 자산 카드(holder-asset): 기록번호(자산 주소 줄임)·자산 종류·이름·기록한 날·올린 문서 수·최근 올림, "필수 문서 N개 중 M개 올라옴".
 //   빠진 문서가 있으면 필수 문서마다 칸(빠진 칸은 점선 + "아직 없어요" + 올리기 링크), 모두 있으면 이름만 한 줄. 상태는 글자 + 칸 모양(색만으로 나누지 않음).
 // - 최근에 올린 문서 셋과 "모두 보기"(올린 문서).
@@ -12,20 +14,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { Address } from '@solana/kit';
-import Check from '@neaticons/react/sharp-stroke/check';
 import { ASSET_CATEGORY, idHash } from '@ppr/core';
 import { COPY, t } from '../../../lib/copy';
 import { WEB_CONFIG } from '../../../lib/config';
 import { webRpc } from '../../../lib/chain';
-import { formatKst, shortAddr } from '../../../lib/format';
-import { loadHolderAssets, toHolderAssetView, uploadRows, type HolderAsset } from '../../../lib/holder';
+import { shortAddr } from '../../../lib/format';
+import { loadHolderAssets, requestBanner, toHolderAssetView, type HolderAsset } from '../../../lib/holder';
 import { categoryLabel } from '../../../lib/market-view';
 import { findExistingAsset, idHashHexOf, submitRegisterAsset } from '../../../lib/register';
-import { RelayClient } from '../../../lib/api';
+import { RelayClient, type ContactRequestRow } from '../../../lib/api';
 import { HolderShell, type HolderCtx } from '../../../components/holder/HolderShell';
 import { useAccount } from '../../../components/AccountProvider';
 import { TxProgress, useTxProgress } from '../../../components/TxProgress';
 import { Button, buttonClass } from '../../../components/ui/Button';
+import { LineBadge, StationLine, StationMonths } from '../../../components/market/LineMark';
+import { lineStyle } from '../../../lib/category-line';
 import { Sheet, useSheet } from '../../../components/ui/Sheet';
 
 export default function MyAssetsPage() {
@@ -48,9 +51,17 @@ function MyAssets({ ctx }: { ctx: HolderCtx }) {
 
   const views = useMemo(() => (assets ?? []).map(toHolderAssetView), [assets]);
   const [editing, setEditing] = useState<HolderAsset | null>(null);
-  const recent = useMemo(() => uploadRows(assets ?? []).slice(0, 3), [assets]);
   // 카드는 최근 올림 순(없으면 등록 순 뒤로). 기록 많은 순은 쓰지 않음
   const ordered = useMemo(() => [...views].sort((a, b) => (Math.max(0, ...b.lastByDoc.values()) - Math.max(0, ...a.lastByDoc.values()))), [views]);
+  // 받은 연락 요청 띠: 답을 기다리는 요청이 있을 때만. 못 읽으면 띠 없이(받은 연락 요청 화면에서 다시 읽음)
+  const { client } = useAccount();
+  const [requests, setRequests] = useState<ContactRequestRow[]>([]);
+  useEffect(() => {
+    let live = true;
+    client.request<ContactRequestRow[]>('GET', '/api/contact-requests?role=holder').then((rows) => { if (live) setRequests(rows); }).catch(() => {});
+    return () => { live = false; };
+  }, [client]);
+  const banner = useMemo(() => requestBanner(requests, (a) => views.find((v) => v.asset === a)?.name ?? null), [requests, views]);
 
   return (
     <>
@@ -61,9 +72,16 @@ function MyAssets({ ctx }: { ctx: HolderCtx }) {
         </div>
         <div className="hv-actions">
           <Button variant="line" data-testid="asset-register-start" aria-expanded={registering} onClick={() => setRegistering((x) => !x)}>{COPY.holder.registerStart}</Button>
-          <Link href="/holder/upload" className={buttonClass('primary')} data-testid="holder-upload-cta">{COPY.holder.uploadCta}</Link>
         </div>
       </div>
+
+      {banner && (
+        <Link href="/holder/requests" className="ha-banner" data-testid="holder-request-banner" data-count={banner.count}>
+          <strong className="hv-num">{banner.title}</strong>
+          <span data-user-text="">{banner.line}</span>
+          <span className="ha-banner-go">{COPY.holder.reqBannerOpen}</span>
+        </Link>
+      )}
 
       {registering && <RegisterAsset ctx={ctx} onDone={() => { void load(); }} onClose={() => setRegistering(false)} />}
 
@@ -72,81 +90,56 @@ function MyAssets({ ctx }: { ctx: HolderCtx }) {
       {assets && assets.length === 0 && <p className="hv-panel" data-testid="holder-assets-empty">{COPY.holder.assetsEmpty}</p>}
 
       {ordered.map((v) => (
-        <section key={v.asset} className="hv-panel" aria-labelledby={`a-${v.asset}`} data-testid="holder-asset" data-asset={v.asset}>
-          <div className="hv-row">
-            <span className="mk-pill" title={v.asset}><i aria-hidden="true" /><span className="mk-mono">{t(COPY.market.code, { code: v.code })}</span></span>
-            <span className="mk-tagx">{v.categoryLabel}</span>
+        <section key={v.asset} className="hv-panel ha-card" aria-labelledby={`a-${v.asset}`} data-testid="holder-asset" data-asset={v.asset} style={lineStyle(v.category)}>
+          <div className="ha-top">
+            <LineBadge category={v.category} />
+            <div className="ha-id">
+              <h2 id={`a-${v.asset}`} data-user-text="">{v.name}</h2>
+              <span className="hv-num hv-sub">
+                {v.categoryLabel}{v.region && <> · <span data-user-text="">{v.region}</span></>} · {v.daysText}
+                {' · '}
+                <button
+                  type="button" className="hv-link" data-testid="intro-edit" data-asset={v.asset}
+                  onClick={() => setEditing(assets?.find((x) => x.result.asset === v.asset) ?? null)}
+                >
+                  {COPY.holder.introEdit}
+                </button>
+              </span>
+            </div>
+            <div className="ha-acts">
+              <Link href={`/holder/upload?asset=${v.asset}`} className={buttonClass('primary')} data-testid="holder-asset-upload">{COPY.holder.uploadCta}</Link>
+              <Link href={`/asset/${v.asset}`} className={buttonClass('line')}>{COPY.holder.assetView}</Link>
+            </div>
           </div>
-          <div className="hv-between">
-            <h2 id={`a-${v.asset}`}><Link href={`/asset/${v.asset}`} data-user-text="">{v.name}</Link></h2>
-            <span className="hv-num hv-sub">{v.metaText}</span>
+          <div className="ha-cols">
+            <div className="ha-line">
+              <p className="ha-h hv-num">{t(COPY.market.browse.monthsOf, { months: v.line.cells.length, on: v.line.on })}</p>
+              <StationLine category={v.category} strip={v.line} big />
+              <StationMonths strip={v.line} />
+            </div>
+            <div className="ha-req">
+              <p className="ha-h hv-num" data-testid="holder-req-line">{t(COPY.holder.reqLine, { total: v.reqTotal, done: v.reqDone })}</p>
+              {v.missing.length > 0 ? (
+                <ul className="ha-miss">
+                  {v.missing.map((r) => (
+                    <li key={r.docType} data-testid="holder-req" data-doc={r.docType} data-has="false">
+                      <span className="ha-miss-dot" aria-hidden="true" />
+                      <strong>{t(COPY.holder.missingDoc, { doc: r.label })}</strong>
+                      <Link href={`/holder/upload?asset=${v.asset}&doc=${r.docType}`} className={buttonClass('line', 'sm')} aria-label={t(COPY.holder.reqUploadAria, { doc: r.label })}>
+                        {COPY.holder.missingUpload}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="hv-sub" data-testid="holder-req-done">{COPY.holder.reqAllDone}</p>
+              )}
+            </div>
           </div>
-          <div className="hv-row">
-            <Button
-              variant="quiet" size="sm" data-testid="intro-edit" data-asset={v.asset}
-              onClick={() => setEditing(assets?.find((x) => x.result.asset === v.asset) ?? null)}
-            >
-              {COPY.holder.introEdit}
-            </Button>
-          </div>
-          <p className="hv-req-line hv-num" data-testid="holder-req-line">
-            {t(COPY.holder.reqLine, { total: v.reqTotal, done: v.reqDone })}
-            {v.missing.length > 0 && <span>{t(COPY.holder.reqMissing, { count: v.missing.length })}</span>}
-          </p>
-          {v.missing.length > 0 ? (
-            <ul className="hv-req">
-              {v.required.map((r) => (
-                <li key={r.docType} data-testid="holder-req" data-doc={r.docType} data-has={r.has ? 'true' : 'false'}>
-                  {r.has
-                    ? <span className="hv-mk-on" aria-hidden="true"><Check width={14} height={14} /></span>
-                    : <span className="hv-mk-off" aria-hidden="true" />}
-                  <span className="hv-req-body">
-                    <strong>{r.label}</strong>
-                    <span className="hv-sub hv-num">
-                      {r.has ? t(r.count > 1 ? COPY.holder.reqHasLatest : COPY.holder.reqHas, { date: formatKst(r.lastAt!).slice(0, 10) }) : COPY.holder.reqNone}
-                    </span>
-                  </span>
-                  {!r.has && (
-                    <Link href={`/holder/upload?asset=${v.asset}&doc=${r.docType}`} className="hv-link" aria-label={t(COPY.holder.reqUploadAria, { doc: r.label })}>
-                      {COPY.holder.reqUpload}
-                    </Link>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="hv-sub">{v.required.map((r) => r.label).join(COPY.holder.reqAllJoin)}</p>
-          )}
         </section>
       ))}
 
       <IntroSheet target={editing} onClose={() => setEditing(null)} onSaved={() => { void load(); }} />
-
-      {assets && assets.length > 0 && (
-        <section className="hv-panel" aria-labelledby="recent-h">
-          <div className="hv-between">
-            <h2 id="recent-h" className="hv-h2-sm">{COPY.holder.recentTitle}</h2>
-            <Link href="/holder/uploads" className="hv-link">{COPY.holder.recentAll}</Link>
-          </div>
-          {recent.length === 0 ? <p className="hv-sub">{COPY.holder.recentEmpty}</p> : (
-            <ul className="hv-list">
-              {recent.map((r) => (
-                <li key={r.record} data-testid="holder-recent-row" data-record={r.record}>
-                  <span className="hv-list-main">
-                    <span className="hv-list-doc">
-                      <span data-user-text="">{r.doc}</span>
-                      {r.period && <span>{` · ${r.period}`}</span>}
-                      <span data-user-text="">{t(COPY.holder.rowAsset, { asset: r.assetName })}</span>
-                    </span>
-                    <span className="hv-mono hv-sub">{t(COPY.holder.rowFp, { fp: r.fp })}</span>
-                  </span>
-                  <span className="hv-num hv-sub">{r.time}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
     </>
   );
 }

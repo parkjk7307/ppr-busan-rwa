@@ -14,11 +14,12 @@ export function testWalletEnabled(env: { NEXT_PUBLIC_TEST_WALLET?: string }, clu
   return env.NEXT_PUBLIC_TEST_WALLET === '1' && cluster === 'localnet';
 }
 
-export type WebConfig = { addresses: WebAddresses; rpcUrl: string; relayUrl: string; testWallet: boolean };
+/** demoLogin: 로그인 화면의 데모용 간단 로그인 단추(live-demo 브랜치에만, D-LIVE-8). NEXT_PUBLIC_DEMO_LOGIN=1일 때만 */
+export type WebConfig = { addresses: WebAddresses; rpcUrl: string; relayUrl: string; testWallet: boolean; demoLogin: boolean };
 
 export const DEFAULT_RELAY_URL = 'http://127.0.0.1:8787';
 
-export function loadWebConfig(env: { addressesJson?: string; rpcUrl?: string; relayUrl?: string; testWallet?: string }): WebConfig {
+export function loadWebConfig(env: { addressesJson?: string; rpcUrl?: string; relayUrl?: string; testWallet?: string; demoLogin?: string }): WebConfig {
   if (!env.addressesJson) throw new Error('NEXT_PUBLIC_ADDRESSES_JSON이 없음(next.config.ts가 빌드 때 주소표를 넣어야 함)');
   const addresses = parseAddresses(JSON.parse(env.addressesJson));
   return {
@@ -26,6 +27,7 @@ export function loadWebConfig(env: { addressesJson?: string; rpcUrl?: string; re
     rpcUrl: resolveRpcUrl(addresses.cluster, env.rpcUrl),
     relayUrl: env.relayUrl || DEFAULT_RELAY_URL,
     testWallet: testWalletEnabled({ NEXT_PUBLIC_TEST_WALLET: env.testWallet }, addresses.cluster),
+    demoLogin: env.demoLogin === '1',
   };
 }
 
@@ -34,4 +36,5 @@ export const WEB_CONFIG: WebConfig = loadWebConfig({
   rpcUrl: process.env.NEXT_PUBLIC_RPC_URL,
   relayUrl: process.env.NEXT_PUBLIC_RELAY_URL,
   testWallet: process.env.NEXT_PUBLIC_TEST_WALLET,
+  demoLogin: process.env.NEXT_PUBLIC_DEMO_LOGIN,
 });

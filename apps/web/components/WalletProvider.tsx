@@ -145,7 +145,9 @@ export function WalletControls() {
   // 이메일로 로그인했으면 위쪽 틀에는 지갑 로그인을 두지 않음(두 개의 "로그인"이 헷갈리고 폰 첫 줄이 좁음). 관리 열쇠 지갑은 가입 검토 화면에서 연결함(ADR-0005)
   const { account } = useAccount();
   // 연결 실패 글이 없고 역할을 읽지 못했으면 머리에도 알림(메뉴가 다 보이지 않는 까닭)
-  const shown = error ?? (wallet && rolesState.status === 'failed' ? COPY.common.rolesUnreadable : null);
+  // 이메일로 로그인한 증권사·고객사에게는 지갑 연결 실패 글을 위쪽 틀에 띄우지 않음(지갑은 운영자만 씀. 로그인 화면에서 눌렀던 실패가 따라와 틀을 두 줄로 만듦, D-LIVE-33)
+  const quiet = !!account && account.role !== 'operator' && !wallet;
+  const shown = quiet ? null : error ?? (wallet && rolesState.status === 'failed' ? COPY.common.rolesUnreadable : null);
   return (
     <>
       {wallet ? (
@@ -158,7 +160,8 @@ export function WalletControls() {
             {COPY.common.disconnectWallet}
           </Button>
         </>
-      ) : account ? null : (
+      // 데모 모드(D-LIVE-30): 로그인 안 한 사람에게 위쪽 틀의 "로그인"은 하나만 보임(와이어플로우). 운영자의 지갑 로그인은 로그인 화면 아래에 있음
+      ) : account || WEB_CONFIG.demoLogin ? null : (
         <>
           <WalletWhatIsThis />
           <Button

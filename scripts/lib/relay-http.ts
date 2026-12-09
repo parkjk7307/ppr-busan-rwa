@@ -56,8 +56,11 @@ export function relayHttp(baseUrl: string, f: Fetch = (i, init) => fetch(i, init
     adminKyc: (token: string) => call<(Account & { registration?: Registration })[]>('GET', '/api/admin/kyc', undefined, token),
     approve: (token: string, id: string) => call<{ account: Account; registration?: Registration }>('POST', `/api/admin/kyc/${encodeURIComponent(id)}/approve`, {}, token),
     putIssuer: (adminToken: string, p: { pubkey: string; name: string; salt: string }) => call('POST', '/api/issuers', p, adminToken),
-    putIntro: (token: string, asset: string, p: { name: string; region: string; category: number; howItEarns: string }) =>
-      call('PUT', `/api/assets/${encodeURIComponent(asset)}/intro`, { intro: '', isPublic: true, ...p }, token),
+    /** 자산 소개 칸(서버에만): 이름·지역·종류·어떻게 돈이 되나요 + 고객사가 쓴 소개(없으면 빈 글) */
+    putIntro: (token: string, asset: string, p: { name: string; region: string; category: number; howItEarns: string; intro?: string }) => {
+      const { intro, ...meta } = p;
+      return call('PUT', `/api/assets/${encodeURIComponent(asset)}/intro`, { intro: intro ?? '', isPublic: true, ...meta }, token);
+    },
     meta: (asset: string) => call<{ meta: { name: string } | null }>('GET', `/api/assets/${encodeURIComponent(asset)}/meta`),
     docLabel: (token: string, asset: string, name: string) => call<{ docType: number }>('POST', '/api/doc-labels', { asset, name }, token),
     docLabels: (asset: string) => call<{ labels: { docType: number; name: string }[] }>('GET', `/api/doc-labels/${encodeURIComponent(asset)}`),

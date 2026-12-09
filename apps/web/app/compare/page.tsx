@@ -3,30 +3,30 @@
 // - 줄: 지역, 기록한 날(첫 문서), 올린 문서(이번 달), 최근 올림, 필수 문서(N개 중 M개 + 문서마다 표시), 문서별로 올린 횟수, 문서 올린 기록(달 칸),
 //   마지막으로 올린 문서. 빈 자리는 "한 곳 더 담을 수 있어요"(둘러보기로).
 // - 캔버스의 "원본 받기"·"연락 요청" 줄은 S3(연락·꾸러미 서버) 뒤에 더함(DECISIONS D-S2-7)
+// - "노선 색" 테마(D-LIVE-24): 칸 머리에 자산 종류의 노선 색 표시, 문서 올린 기록은 노선 위의 역(둘러보기와 같은 모양),
+//   연락 전에 볼 서류 세 줄(D-LIVE-7의 판단 재료: 서류 유무와 날짜만), 칸 아래 "자세히 보기"
+// - 와이어플로우 "증권사 4"(D-LIVE-29): 줄은 지역·기록한 날·최근 12달(점 열두 개)·필수 문서(점)·연락 전에 볼 서류 셋·"자세히 보기"만.
+//   칸 머리는 종류 표시·"빼기"·이름. 올린 문서 수·최근 올림·문서별 횟수·마지막 문서 줄과 범례·저장 단추·"둘러보기로"는 뺌(자산 상세에 있음)
 // - 승인된 증권사만(설계서 6.2). 그 밖은 안내 한 줄과 둘러보기 링크. 이름표 compare-table, compare-col(data-asset)
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import CheckIcon from '@neaticons/react/sharp-stroke/check';
-import Close from '@neaticons/react/sharp-stroke/close';
 import Plus from '@neaticons/react/sharp-stroke/plus';
-import ChevronLeft from '@neaticons/react/sharp-stroke/chevron-left';
-import { formatKst } from '@ppr/core';
 import { COPY, t } from '../../lib/copy';
 import { fetchMarket, type MarketEntry } from '../../lib/assets';
 import { TRAY_MAX, clearTray, removeFromTray, useTray } from '../../lib/compare-tray';
-import { actionsFor, agoText, categoryLabel, docLabel, stripHint, stripLabel, toCard, type MarketCard } from '../../lib/market-view';
+import { actionsFor, categoryLabel, type MarketCard } from '../../lib/market-view';
 import { toAssetDetail, type AssetDetailView } from '../../lib/asset-view';
-import { MonthBars } from '../../components/market/MonthBars';
-import { SaveButton } from '../../components/market/CardActions';
+import { LineBadge } from '../../components/market/LineMark';
+import { lineStyle } from '../../lib/category-line';
+import { factLines } from '../../lib/fact-lines';
+import { lineStripOf } from '../../lib/line-strip';
+import { mockHistoryFor } from '../../lib/mock-history';
 import { useAccount } from '../../components/AccountProvider';
-
-const kstDate = (unix: number) => formatKst(unix).slice(0, 10);
 
 export default function ComparePage() {
   const { ready, account } = useAccount();
   const tray = useTray();
   const [entries, setEntries] = useState<MarketEntry[] | null>(null);
-  const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     fetchMarket().then((e) => { if (alive) setEntries(e); }, () => { if (alive) setEntries([]); });
@@ -42,9 +42,6 @@ export default function ComparePage() {
 
   return (
     <div className="market-page mk-compare">
-      <nav aria-label={m.crumbLabel}>
-        <Link href="/" className="mk-back"><ChevronLeft size={16} aria-hidden="true" />{m.cmpBack}</Link>
-      </nav>
       <div className="mk-cmp-head">
         <div className="mk-cmp-head-text">
           <h1>{m.cmpTitle} <span className="num mk-h1-sub">{t(m.cmpCount, { count: cols.length })}</span></h1>
@@ -68,110 +65,104 @@ export default function ComparePage() {
             </div>
           ) : (
             <>
-              {note && <p className="mk-note" role="status">{note}</p>}
-              <div className="mk-legend">
-                <span><span className="mk-bar mk-bar-on mk-lg" aria-hidden="true" />{m.cmpLegendOn}</span>
-                <span><span className="mk-bar mk-bar-off mk-lg" aria-hidden="true" />{m.cmpLegendOff}</span>
-                <span><span className="mk-mark mk-mark-on" aria-hidden="true"><CheckIcon size={9} strokeWidth={3} /></span>{m.cmpLegendReqOn}</span>
-                <span><span className="mk-mark mk-mark-off" aria-hidden="true" />{m.cmpLegendReqOff}</span>
-              </div>
-              <Table cols={cols} onNote={setNote} />
-              <p className="mk-list-note">{m.cmpNote}</p>
+              <Table cols={cols} />
             </>
           )}
     </div>
   );
 }
 
-function Table({ cols, onNote }: { cols: AssetDetailView[]; onNote(t: string): void }) {
+function Table({ cols }: { cols: AssetDetailView[] }) {
   const m = COPY.market;
   const empty = TRAY_MAX - cols.length;
   const cards = cols.map((c) => c.card);
+  const F = m.facts;
+  const facts = useMemo(() => new Map(cards.map((c) => [c.asset, factLines(c.category, c.docTimes, mockHistoryFor(c.name, c.now))])), [cards]);
+  const lines = useMemo(() => new Map(cards.map((c) => [c.asset, lineStripOf(c)])), [cards]);
+  const anyMock = [...facts.values()].some((f) => f.mock) || [...lines.values()].some((l) => l.mock);
   const row = (label: string, cell: (v: AssetDetailView, c: MarketCard) => ReactNode) => (
     <tr>
       <th scope="row">{label}</th>
-      {cols.map((v) => <td key={v.card.asset}>{cell(v, v.card)}</td>)}
+      {cols.map((v) => <td key={v.card.asset} style={lineStyle(v.card.category)}>{cell(v, v.card)}</td>)}
       {Array.from({ length: empty }, (_, i) => <td key={`e${i}`} />)}
     </tr>
   );
+  const fact = (label: string, pick: 'earns' | 'rights' | 'owner') => row(label, (_, c) => {
+    const f = facts.get(c.asset)!;
+    return <span className="num" data-has={f[pick].has ? 'true' : 'false'}>{f[pick].text}</span>;
+  });
   return (
-    <div className="mk-panel mk-cmp-scroll">
-      <table className="mk-cmp-table" data-testid="compare-table">
-        <caption className="visually-hidden">{t(m.cmpCaption, { count: cols.length })}</caption>
-        <colgroup><col className="mk-cmp-rowhead" />{Array.from({ length: TRAY_MAX }, (_, i) => <col key={i} />)}</colgroup>
-        <thead>
-          <tr>
-            <td className="mk-cmp-corner" />
-            {cards.map((c) => (
-              <th key={c.asset} scope="col" data-testid="compare-col" data-asset={c.asset}>
-                <div className="mk-cmp-colhead">
-                  <span className="mk-pill" title={c.asset}><i aria-hidden="true" /><span className="mk-mono">{t(m.code, { code: c.short })}</span></span>
-                  <span className="mk-cat">{categoryLabel(c.category)}</span>
-                  <Link href={`/asset/${c.asset}`} className="mk-cmp-name" data-user-text="">{c.name}</Link>
-                  <span className="mk-sub" data-user-text="">{c.holderName ?? m.holderUnknown}</span>
-                  <span className="mk-cmp-acts">
-                    <SaveButton asset={c.asset} name={c.name} onNote={onNote} />
-                    <button type="button" className="mk-remove" aria-label={t(m.compareRemoveAria, { name: c.name })} onClick={() => removeFromTray(c.asset)}>
-                      <Close size={12} aria-hidden="true" />{m.cmpRemove}
-                    </button>
+    <>
+      <div className="mk-panel mk-cmp-scroll">
+        <table className="mk-cmp-table" data-testid="compare-table">
+          <caption className="visually-hidden">{t(m.cmpCaption, { count: cols.length })}</caption>
+          <colgroup><col className="mk-cmp-rowhead" />{Array.from({ length: TRAY_MAX }, (_, i) => <col key={i} />)}</colgroup>
+          <thead>
+            <tr>
+              <td className="mk-cmp-corner" />
+              {cards.map((c) => (
+                <th key={c.asset} scope="col" data-testid="compare-col" data-asset={c.asset}>
+                  <div className="mk-cmp-colhead">
+                    <span className="cmp-kicker">
+                      <LineBadge category={c.category} />
+                      <span>{categoryLabel(c.category)}</span>
+                      <button type="button" className="mk-remove" aria-label={t(m.compareRemoveAria, { name: c.name })} onClick={() => removeFromTray(c.asset)}>
+                        {m.cmpRemove}
+                      </button>
+                    </span>
+                    <Link href={`/asset/${c.asset}`} className="mk-cmp-name" data-user-text="">{c.name}</Link>
+                  </div>
+                </th>
+              ))}
+              {Array.from({ length: empty }, (_, i) => (
+                <td key={`e${i}`}>
+                  <Link href="/" className="cmp-slot"><Plus size={16} aria-hidden="true" />{m.cmpSlot}</Link>
+                </td>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {row(m.cmpRowRegion, (_, c) => <span data-user-text="">{c.region}</span>)}
+            {row(m.cmpRowDays, (_, c) => <span className="num">{t(m.cmpDays, { days: c.days.toLocaleString('ko-KR') })}</span>)}
+            {row(m.cmpRowMonths, (_, c) => {
+              const l = lines.get(c.asset)!;
+              return (
+                <>
+                  <span className="cmp-dots" aria-hidden="true">
+                    {l.cells.map((x) => <i key={`${x.y}-${x.m}`} className="bw-st" data-on={x.on ? 'true' : 'false'} title={t(x.mock ? m.browse.stationMock : x.on ? m.browse.stationOn : m.browse.stationOff, { month: x.m })} />)}
                   </span>
-                </div>
-              </th>
+                  <span className="num mk-sub">{t(m.cmpMonthsOf, { months: l.cells.length, on: l.on })}</span>
+                </>
+              );
+            })}
+            {row(m.cmpRowReq, (v, c) => (
+              <>
+                <span className="cmp-dots" aria-hidden="true">
+                  {v.required.map((r) => <i key={r.docType} className="bw-st" data-on={r.has ? 'true' : 'false'} title={`${r.label} · ${r.has ? m.reqOn : m.reqOff}`} />)}
+                </span>
+                <span className="num mk-sub">{t(m.reqCount, { total: c.reqTotal, done: c.reqDone })}</span>
+                <span className="visually-hidden">{v.required.map((r) => `${r.label} ${r.has ? m.reqOn : m.reqOff}`).join(', ')}</span>
+              </>
             ))}
-            {Array.from({ length: empty }, (_, i) => (
-              <td key={`e${i}`}>
-                <Link href="/" className="mk-cmp-slot"><Plus size={20} aria-hidden="true" />{m.cmpSlot}</Link>
-              </td>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {row(m.cmpRowRegion, (_, c) => <span data-user-text="">{c.region}</span>)}
-          {row(m.cmpRowDays, (v, c) => (
-            <span className="num">
-              <strong>{t(m.cmpDays, { days: c.days.toLocaleString('ko-KR') })}</strong>
-              {v.records.length > 0 && <><br /><span className="mk-sub">{t(m.cmpFirst, { date: kstDate(v.records.at(-1)!.createdAt) })}</span></>}
-            </span>
-          ))}
-          {row(m.cmpRowTotal, (_, c) => (
-            <span className="num"><strong>{t(m.cmpTotal, { count: c.total })}</strong><br /><span className="mk-sub">{t(m.cmpMonth, { count: c.thisMonth })}</span></span>
-          ))}
-          {row(m.cmpRowLatest, (_, c) => (c.lastAt === null ? m.factLatestNone : (
-            <span className="num">{agoText(c.lastAt, c.now)}<br /><span className="mk-sub">{formatKst(c.lastAt)}</span></span>
-          )))}
-          {row(m.cmpRowReq, (v, c) => (
-            <>
-              <p className="num mk-strong mk-cmp-reqline">{t(m.reqCount, { total: c.reqTotal, done: c.reqDone })}</p>
-              <ul className="mk-cmp-lines">
-                {v.required.map((r) => (
-                  <li key={r.docType} className="mk-cmp-mk">
-                    {r.has
-                      ? <span className="mk-mark mk-mark-on" aria-hidden="true"><CheckIcon size={9} strokeWidth={3} /></span>
-                      : <span className="mk-mark mk-mark-off" aria-hidden="true" />}
-                    {r.label}
-                    <span className="visually-hidden">{r.has ? m.reqOn : m.reqOff}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ))}
-          {row(m.cmpRowPerDoc, (v) => (
-            <ul className="mk-cmp-lines num">
-              {v.docRows.map((d) => <li key={d.docType}>{t(m.cmpPerDoc, { doc: d.label, count: d.count })}</li>)}
-            </ul>
-          ))}
-          {row(m.cmpRowStrip, (_, c) => (
-            <>
-              <p className="mk-sub mk-cmp-stripsub">{t(m.cmpStripSub, { months: c.strip.cells.length })}</p>
-              <MonthBars strip={c.strip} label={stripLabel(c.strip)} />
-              <p className="num mk-cmp-hint">{stripHint(c.strip)}</p>
-            </>
-          ))}
-          {row(m.cmpRowLast, (v) => (v.records.length === 0 ? m.factLatestNone : (
-            <span className="num">{docLabel(v.records[0]!.docType)}<br /><span className="mk-sub">{formatKst(v.records[0]!.createdAt)}</span></span>
-          )))}
-        </tbody>
-      </table>
-    </div>
+            {fact(F.earnsLabel, 'earns')}
+            {fact(F.rightsLabel, 'rights')}
+            {fact(F.ownerLabel, 'owner')}
+            <tr className="cmp-foot">
+              <td />
+              {cards.map((c) => (
+                <td key={c.asset}><Link href={`/asset/${c.asset}`} className="mk-main-btn cmp-open">{m.browse.detail}</Link></td>
+              ))}
+              {Array.from({ length: empty }, (_, i) => <td key={`e${i}`} />)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {anyMock && (
+        <p className="mk-list-note" data-testid="compare-mock-note">
+          <span className="mk-mock-mark" data-testid="mock-mark">{m.interest.mockTag}</span>
+          {m.browse.mockFoot}
+        </p>
+      )}
+    </>
   );
 }

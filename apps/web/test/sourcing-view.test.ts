@@ -64,6 +64,35 @@ describe('toSourcingView', () => {
     expect(w.contacts[0]!.timeline).toBe('요청 보냄 2026-12-03 10:12:40 · 받아 줬어요 2026-11-28 10:15:44 · 꾸러미는 준비 중이에요');
   });
 
+  it('연락 중 줄의 세 역(보냈어요 → 받아 줬어요 → 꾸러미 받았어요): 지난 역은 done과 그때, 남은 역은 기다리는 말(D-LIVE-24)', () => {
+    const [pack, sent] = v.contacts as [typeof v.contacts[number], typeof v.contacts[number]];
+    expect(pack.steps).toEqual([
+      { key: 'sent', label: COPY.sourcing.contactStatus.sent, done: true, text: '요청 보냄 2026-12-03 10:12:40' },
+      { key: 'accepted', label: COPY.sourcing.contactStatus.accepted, done: true, text: '받아 줬어요 2026-12-04 16:05:12' },
+      { key: 'bundle', label: COPY.sourcing.contactStatus.bundle, done: true, text: '꾸러미 도착 2026-12-05 11:20:37' },
+    ]);
+    expect(sent.steps.map((x) => x.done)).toEqual([true, false, false]);
+    expect(sent.steps[1]!.text).toBe(COPY.sourcing.tlWaiting);
+    expect(sent.steps[2]!.text).toBe('');
+    // 세 역의 글을 이으면 기존 시간순 설명과 같음
+    for (const c of v.contacts) expect(c.steps.map((x) => x.text).filter(Boolean).join(' · ')).toBe(c.timeline);
+  });
+
+  it('받아 줬지만 꾸러미가 아직 없으면 셋째 역은 done이 아니고 "꾸러미는 준비 중이에요"', () => {
+    const w = toSourcingView({
+      data: { saved: [], past: [], contacting: [{ asset: c0.asset, newDocs: 0, lastUploadAt: null, watching: true, contact: 'accepted' }] }, cards,
+      requests: [req({ id: 9, status: 'approved', decidedAt: kst('2026-11-28 10:15:44'), contact: 'x', hasEncKey: false })],
+    });
+    expect(w.contacts[0]!.steps.map((x) => x.done)).toEqual([true, true, false]);
+    expect(w.contacts[0]!.steps[2]!.text).toBe(COPY.sourcing.tlBundlePending);
+  });
+
+  it('줄마다 자산 종류 번호(노선 색 표시에 씀), 카드에 없는 자산은 null', () => {
+    expect(v.saved[0]!.category).toBe(c0.category);
+    const w = toSourcingView({ data: { saved: [{ asset: 'ZZZZ1111xxxxyyyy2222', newDocs: 0, lastUploadAt: null, watching: false }], contacting: [], past: [] }, cards, requests: [] });
+    expect(w.saved[0]!.category).toBeNull();
+  });
+
   it('지난 업체 줄: 제외한 때와 나만 보는 메모', () => {
     expect(v.past[0]).toMatchObject({ outAtText: '제외한 때 2026-11-24 11:30:05', memo: '구조가 달라서' });
   });
@@ -100,6 +129,8 @@ describe('알림(종)', () => {
   it('누가·무엇·시각·새 알림 표시(색만이 아니라 글자)', () => {
     const v = notificationViews(items, cards);
     expect(v[0]).toMatchObject({ who: `${c0.holderName ?? COPY.market.holderUnknown} · ${c0.name}`, time: '2026-12-05 17:30:00', isNew: true, newText: COPY.sourcing.bellNew });
+    // 와이어플로우 "증권사 알림 펼침"(D-LIVE-30): 줄 머리에 자산 종류 표시와 자산 이름, 오른쪽에 월-일 시:분:초
+    expect(v[0]).toMatchObject({ name: c0.name, category: c0.category, shortTime: '12-05 17:30:00' });
     expect(v[0]!.what).toContain(COPY.market.docTypes[4]);
     expect(v[1]).toMatchObject({ isNew: false, newText: '' });
     expect(v[1]!.what).toContain(COPY.market.customDoc);

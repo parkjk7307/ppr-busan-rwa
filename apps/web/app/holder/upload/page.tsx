@@ -7,6 +7,8 @@
 // - 안 됐을 때(Fail): 서명 취소 → 다시 서명하기·처음부터, 보내지 못함 → 새로 보내기(새 요청)·나중에 하기, 같은 파일 → 그 기록 보기·다른 파일 고르기.
 // - 고쳐 올리기(?fix=<기록 주소>, 올린 문서의 줄에서): 자산·문서·순번은 그 기록, 고치는 까닭을 고르고, 정정 순번은 체인에서 새로 읽음(B2 규칙, 3건까지).
 // - 원본 파일과 꾸러미는 이 기기 밖으로 나가지 않음. 중계 서버로는 거래와 기간 표시만. 직접 입력 문서 이름은 서버의 이름표(체인에는 번호만).
+// - 배치는 와이어플로우 "고객사 나~라"(D-LIVE-28): 제목 + 단계 줄, 1단계는 왼쪽 자산 / 오른쪽 문서 목록·문서 기간·다음,
+//   2단계는 요약 카드 + 놓는 칸 / 오른쪽 안내 카드, 3단계는 남는 것·남지 않는 것 두 칸 + 꾸러미 사본 줄, 끝은 세 단계 줄 + 결과 카드(왼쪽 값, 오른쪽 노선과 다음 할 일)
 // - 이름표: upload-steps, upload-asset-option(data-asset), upload-doc-option(data-doc), upload-custom-name, upload-period, upload-next-file,
 //   upload-file, upload-fp(data-value), upload-next-confirm, confirm-values, upload-seq(data-seq), upload-bundle-save, upload-bundle-saved, sign-button,
 //   tx-progress, upload-fail(data-kind), upload-resign, upload-resend, upload-restart, upload-later, upload-pick-other, upload-same-record,
@@ -16,12 +18,12 @@ import Link from 'next/link';
 import type { Address } from '@solana/kit';
 import Check from '@neaticons/react/sharp-stroke/check';
 import { formatKst, newSalt, requiredDocs, toHex } from '@ppr/core';
+import { sampleDocFile } from '../../../lib/demo-sample';
 import { COPY, t } from '../../../lib/copy';
 import { WEB_CONFIG } from '../../../lib/config';
 import { readChainNow, webRpc } from '../../../lib/chain';
 import { explorerUrl, shortAddr } from '../../../lib/format';
 import { loadHolderAssets, toHolderAssetView, uploadRows, docName, type HolderAsset } from '../../../lib/holder';
-import { categoryLabel } from '../../../lib/market-view';
 import { RelayClient } from '../../../lib/api';
 import {
   CorrectionLimitError, NoOriginalError, UploadedFiles, nextCorrection, nextSeq, prepareUpload, readCurrentSchema, readRecordCreatedAt, saveFile,
@@ -35,6 +37,8 @@ import { TxProgress, useTxProgress } from '../../../components/TxProgress';
 import { fill } from '../../../components/ui/fill';
 import { Button, buttonClass } from '../../../components/ui/Button';
 import { DropZone } from '../../../components/ui/DropZone';
+import { LineBadge, StationLine, StationMonths } from '../../../components/market/LineMark';
+import { lineStyle } from '../../../lib/category-line';
 
 export default function UploadPage() {
   return <HolderShell current="upload">{(ctx) => <Upload ctx={ctx} />}</HolderShell>;
@@ -180,14 +184,24 @@ function Upload({ ctx }: { ctx: HolderCtx }) {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
-    const bytes = new Uint8Array(await f.arrayBuffer());
+    await acceptFile(f.name, new Uint8Array(await f.arrayBuffer()));
+  };
+  /** 고른 파일(또는 샘플 파일)을 받음: 같은 파일을 이미 올렸는지 보고, 소금을 새로 */
+  const acceptFile = async (name: string, bytes: Uint8Array): Promise<boolean> => {
     setFail(null);
     setPrepared(null);
     setPackSaved(null);
     const same = await uploaded.find(bytes);
-    setFile({ name: f.name, bytes });
+    setFile({ name, bytes });
     setSalt(newSalt());
     if (same) setFail({ kind: 'sameFile', text: COPY.holder.failSameText, same });
+    return !same;
+  };
+  // 샘플 파일로 해 보기(데모 모드, D-LIVE-20): 샘플을 만들어 받고, 지문이 준비되면 바로 3단계로
+  const [autoNext, setAutoNext] = useState(false);
+  const pickSample = async () => {
+    const f = sampleDocFile({ asset: cur?.name ?? '', doc: pickedDocText, period: period ? periodLabel(period) : '', at: Math.floor(Date.now() / 1000) });
+    if (await acceptFile(f.name, f.bytes)) setAutoNext(true);
   };
   const fp = useMemo(() => (file && salt && asset && docType !== null ? prepareUpload({
     asset: asset as Address, holder: ctx.signer.address, docType, seq: 0, file, now: 0, salt,
@@ -222,6 +236,13 @@ function Upload({ ctx }: { ctx: HolderCtx }) {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!autoNext || !file || !salt || busy) return;
+    setAutoNext(false);
+    void toConfirm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoNext, file, salt, busy]);
 
   const savePack = () => {
     if (!prepared) return;
@@ -293,6 +314,7 @@ function Upload({ ctx }: { ctx: HolderCtx }) {
 
   return (
     <>
+      <h1 className="hv-title up-title">{COPY.holder.navUpload}</h1>
       <ol className="hv-steps" aria-label={COPY.holder.stepsLabel} data-testid="upload-steps" data-step={step}>
         {UPLOAD_STEPS.map((s, i) => (
           <li key={s} data-state={i < at || step === 'done' ? 'done' : i === at ? 'current' : 'todo'} aria-current={i === at ? 'step' : undefined}>
@@ -302,138 +324,150 @@ function Upload({ ctx }: { ctx: HolderCtx }) {
       </ol>
 
       {step === 'pick' && (
-        <>
-          <h1 className="hv-q">{COPY.holder.q1}</h1>
-          {fix ? (
-            <section className="hv-panel" data-testid="upload-fix-target">
-              <p className="hv-req-line">{t(COPY.holder.fixTarget, { doc: docText(fix.docType), seq: fix.seq + 1 })}</p>
-              <p className="hv-sub" data-user-text="">{cur?.name}</p>
-              <fieldset className="hv-fieldset" data-testid="upload-reason">
-                <legend>{COPY.holder.reasonLegend}</legend>
-                <div className="hv-choices">
-                  {([1, 2, 3] as const).map((n) => (
-                    <label key={n} className="hv-choice">
-                      <input type="radio" name="reason" checked={reason === n} onChange={() => setReason(n)} />
-                      <span className="hv-choice-body"><strong>{COPY.holder[`reason${n}`]}</strong></span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              <Button variant="quiet" size="sm" onClick={restart}>{COPY.holder.fixCancel}</Button>
-            </section>
-          ) : (
-            <>
-              <fieldset className="hv-fieldset" data-testid="upload-asset">
-                <legend>{COPY.holder.assetLegend}</legend>
-                {assets.map((a) => {
-                  const v = toHolderAssetView(a);
-                  return (
-                    <label key={a.result.asset} className="hv-choice">
-                      <input type="radio" name="asset" data-testid="upload-asset-option" data-asset={a.result.asset}
-                        checked={asset === a.result.asset} onChange={() => { setAsset(a.result.asset); setDoc(null); }} />
-                      <span className="hv-choice-body">
-                        <strong data-user-text="">{a.name}</strong>
-                        <span className="hv-sub hv-num">{fill(t(COPY.holder.assetSub, { total: v.reqTotal, done: v.reqDone }), { code: <span className="hv-mono">{v.code}</span> })}</span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </fieldset>
-              {cur && curView && (
-                <fieldset className="hv-fieldset" data-testid="upload-doc">
-                  <legend>{COPY.holder.docLegend}</legend>
-                  <p className="hv-sub">{t(COPY.holder.docLead, { category: categoryLabel(cur.result.assetType) })}</p>
+        <div className="up-pick">
+          {/* 왼쪽: 어느 자산의 문서인가요? */}
+          <fieldset className="up-assets" data-testid="upload-asset" disabled={!!fix}>
+            <legend>{COPY.holder.assetLegend}</legend>
+            {assets.filter((a) => !fix || a.result.asset === fix.asset).map((a) => {
+              const v = toHolderAssetView(a);
+              return (
+                <label key={a.result.asset} className="up-asset" style={lineStyle(v.category)}>
+                  <input type="radio" name="asset" data-testid="upload-asset-option" data-asset={a.result.asset}
+                    checked={asset === a.result.asset} onChange={() => { setAsset(a.result.asset); setDoc(null); }} />
+                  <LineBadge category={v.category} />
+                  <span className="hv-choice-body">
+                    <strong data-user-text="">{a.name}</strong>
+                    <span className="hv-sub hv-num">{fill(t(COPY.holder.assetSub, { total: v.reqTotal, done: v.reqDone }), { code: <span className="hv-mono">{v.code}</span> })}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+
+          {/* 오른쪽: 어떤 문서인가요? + 문서 기간 + 다음 */}
+          <section className="hv-panel up-docs" aria-labelledby="up-docs-h" style={curView ? lineStyle(curView.category) : undefined}>
+            {fix ? (
+              <div className="up-fix" data-testid="upload-fix-target">
+                <h2 id="up-docs-h" className="hv-h2-sm">{t(COPY.holder.fixTarget, { doc: docText(fix.docType), seq: fix.seq + 1 })}</h2>
+                <fieldset className="up-reason" data-testid="upload-reason">
+                  <legend>{COPY.holder.reasonLegend}</legend>
                   <div className="hv-choices">
+                    {([1, 2, 3] as const).map((n) => (
+                      <label key={n} className="hv-choice">
+                        <input type="radio" name="reason" checked={reason === n} onChange={() => setReason(n)} />
+                        <span className="hv-choice-body"><strong>{COPY.holder[`reason${n}`]}</strong></span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <Button variant="quiet" size="sm" onClick={restart}>{COPY.holder.fixCancel}</Button>
+              </div>
+            ) : (
+              <>
+                <h2 id="up-docs-h" className="hv-h2-sm">{COPY.holder.docLegend}</h2>
+                {cur && curView && (
+                  <div className="up-doc-list" data-testid="upload-doc" role="radiogroup" aria-labelledby="up-docs-h">
                     {requiredDocs(cur.result.assetType).map((d) => {
                       const last = curView.lastByDoc.get(d);
                       return (
-                        <label key={d} className="hv-choice">
+                        <label key={d} className="up-doc" data-has={last ? 'true' : 'false'}>
                           <input type="radio" name="doc" data-testid="upload-doc-option" data-doc={d} checked={doc === d} onChange={() => setDoc(d)} />
-                          {last ? <span className="hv-mk-on" aria-hidden="true"><Check width={14} height={14} /></span> : <span className="hv-mk-off" aria-hidden="true" />}
-                          <span className="hv-choice-body">
-                            <strong>{docText(d)}</strong>
-                            <span className="hv-sub hv-num">{last ? t(COPY.holder.docHas, { date: formatKst(last).slice(0, 10) }) : COPY.holder.docNone}</span>
-                          </span>
+                          <span className="up-dot" aria-hidden="true" />
+                          <strong>{docText(d)}</strong>
+                          <span className="hv-sub hv-num">{last ? t(COPY.holder.docLast, { ym: formatKst(last).slice(0, 7) }) : COPY.holder.docMissing}</span>
+                          <span className="up-picked">{doc === d ? COPY.holder.docPicked : ''}</span>
                         </label>
                       );
                     })}
                     {labeled.map(([d, name]) => (
-                      <label key={d} className="hv-choice">
+                      <label key={d} className="up-doc" data-has="true">
                         <input type="radio" name="doc" data-testid="upload-doc-option" data-doc={d} checked={doc === d} onChange={() => setDoc(d)} />
-                        <span className="hv-choice-body">
-                          <strong data-user-text="">{name}</strong>
-                          <span className="hv-sub">{COPY.holder.docLabeled}</span>
-                        </span>
+                        <span className="up-dot" aria-hidden="true" />
+                        <strong data-user-text="">{name}</strong>
+                        <span className="hv-sub">{COPY.holder.docLabeled}</span>
+                        <span className="up-picked">{doc === d ? COPY.holder.docPicked : ''}</span>
                       </label>
                     ))}
-                    <label className="hv-choice">
+                    <label className="up-doc" data-has="false">
                       <input type="radio" name="doc" data-testid="upload-doc-option" data-doc="custom" checked={doc === 'custom'} onChange={() => setDoc('custom')} />
-                      <span className="hv-choice-body"><strong>{COPY.holder.docCustom}</strong><span className="hv-sub">{COPY.holder.docCustomSub}</span></span>
+                      <span className="up-dot" aria-hidden="true" />
+                      <strong>{COPY.holder.docCustom}</strong>
+                      <span className="hv-sub">{COPY.holder.docCustomSub}</span>
+                      <span className="up-picked">{doc === 'custom' ? COPY.holder.docPicked : ''}</span>
                     </label>
                   </div>
-                  {doc === 'custom' && (
-                    <div className="hv-field">
-                      <label htmlFor="cname">{COPY.holder.customLabel}</label>
-                      <input id="cname" className="hv-input" data-testid="upload-custom-name" maxLength={50} placeholder={COPY.holder.customPlaceholder}
-                        value={customName} onChange={(e) => setCustomName(e.target.value)} />
-                      <span className="hv-sub">{COPY.holder.customHint}</span>
-                    </div>
-                  )}
-                </fieldset>
-              )}
-            </>
-          )}
-          <div className="hv-fieldset">
-            <div className="hv-field">
-              <label htmlFor="period">{COPY.holder.periodLabel} <span>{COPY.holder.optional}</span></label>
+                )}
+                {doc === 'custom' && (
+                  <div className="hv-field">
+                    <label htmlFor="cname">{COPY.holder.customLabel}</label>
+                    <input id="cname" className="hv-input" data-testid="upload-custom-name" maxLength={50} placeholder={COPY.holder.customPlaceholder}
+                      value={customName} onChange={(e) => setCustomName(e.target.value)} />
+                    <span className="hv-sub">{COPY.holder.customHint}</span>
+                  </div>
+                )}
+              </>
+            )}
+            {error && <p className="error-line" role="alert">{error}</p>}
+            <div className="up-foot">
+              <label htmlFor="period" className="hv-sub">{COPY.holder.periodShort}</label>
               <select id="period" className="hv-input" data-testid="upload-period" value={period} onChange={(e) => setPeriod(e.target.value)}>
                 {opts.map((o) => <option key={o.value || 'none'} value={o.value}>{o.label}</option>)}
                 {opts.length === 0 && <option value="">{COPY.holder.periodNone}</option>}
               </select>
-            </div>
-          </div>
-          {error && <p className="error-line" role="alert">{error}</p>}
-          <div className="hv-bar">
-            <Link href="/holder/assets" className={buttonClass('line')}>{COPY.holder.cancel}</Link>
-            <span className="hv-bar-end">
-              {cur && (fix || doc !== null) && <span className="hv-sub" data-user-text="">{t(COPY.holder.summary, { asset: cur.name, doc: pickedDocText })}</span>}
               <Button data-testid="upload-next-file" disabled={busy || !cur || (!fix && doc === null)} onClick={() => { void toFile(); }}>{COPY.holder.nextFile}</Button>
-            </span>
-          </div>
-        </>
+            </div>
+          </section>
+        </div>
       )}
 
       {step === 'file' && (
-        <>
-          <h1 className="hv-q">{COPY.holder.q2}</h1>
-          <p className="hv-sub" data-user-text="">{cur?.name} · {docLine}</p>
-          <DropZone testId="upload-file" title={COPY.holder.dropText} sub={COPY.holder.dropSub} onChange={(e) => { void onFile(e); }} />
-          <div className="hv-note">
-            <span><strong>{COPY.holder.localStrong}</strong>{COPY.holder.localSub}</span>
-          </div>
-          {file && (
-            <section className="hv-panel" aria-labelledby="file-h">
-              <h2 id="file-h" className="hv-h2-sm" data-user-text="">{file.name}</h2>
-              <span className="hv-sub hv-num">{t(COPY.holder.fileOnDevice, { size: fileSizeText(file.bytes.length) })}</span>
-              {fp && (
-                <span className="hv-sub">{COPY.holder.fpMade}{' '}
-                  <span className="hv-mono" data-testid="upload-fp" data-value={toHex(fp)}>{shortAddr(toHex(fp))}</span>
+        <div className="up-file">
+          <div className="up-file-main">
+            {cur && curView && (
+              <section className="hv-panel up-sum" style={lineStyle(curView.category)}>
+                <LineBadge category={curView.category} />
+                <span className="hv-choice-body">
+                  <strong data-user-text="">{cur.name}</strong>
+                  <span className="hv-sub hv-num">{fill(t(COPY.holder.assetSub, { total: curView.reqTotal, done: curView.reqDone }), { code: <span className="hv-mono">{curView.code}</span> })}</span>
                 </span>
+                <span className="up-chip" data-user-text="">{docLine}</span>
+                <button type="button" className="hv-link up-change" onClick={() => setStep('pick')}>{COPY.holder.change}</button>
+              </section>
+            )}
+            <div className="up-drop" data-sample={WEB_CONFIG.demoLogin ? 'true' : undefined}>
+              <DropZone testId="upload-file" title={COPY.holder.dropText} sub={COPY.holder.dropSub} onChange={(e) => { void onFile(e); }} />
+              {WEB_CONFIG.demoLogin && (
+                <Button variant="line" data-testid="upload-sample" disabled={busy} onClick={() => { void pickSample(); }}>{COPY.holder.sampleButton}</Button>
               )}
-            </section>
-          )}
-          {fail?.kind === 'sameFile' && <FailCard fail={fail} docText={docText} onPickOther={() => { setFail(null); setFile(null); }} />}
-          {error && <p className="error-line" role="alert">{error}</p>}
-          <div className="hv-bar">
-            <Button variant="line" onClick={() => setStep('pick')}>{COPY.holder.prev}</Button>
-            <Button data-testid="upload-next-confirm" disabled={busy || !file || fail?.kind === 'sameFile'} onClick={() => { void toConfirm(); }}>{COPY.holder.nextConfirm}</Button>
+            </div>
+            {WEB_CONFIG.demoLogin && <p className="hv-sub">{COPY.holder.sampleNote}</p>}
+            {file && (
+              <section className="hv-panel up-picked-file" aria-labelledby="file-h">
+                <h2 id="file-h" className="hv-h2-sm" data-user-text="">{file.name}</h2>
+                <span className="hv-sub hv-num">{t(COPY.holder.fileOnDevice, { size: fileSizeText(file.bytes.length) })}</span>
+                {fp && (
+                  <span className="hv-sub">{COPY.holder.fpMade}{' '}
+                    <span className="hv-mono" data-testid="upload-fp" data-value={toHex(fp)}>{shortAddr(toHex(fp))}</span>
+                  </span>
+                )}
+              </section>
+            )}
+            {fail?.kind === 'sameFile' && <FailCard fail={fail} docText={docText} onPickOther={() => { setFail(null); setFile(null); }} />}
+            {error && <p className="error-line" role="alert">{error}</p>}
+            <div className="hv-bar">
+              <Button variant="line" onClick={() => setStep('pick')}>{COPY.holder.prev}</Button>
+              <Button data-testid="upload-next-confirm" disabled={busy || !file || fail?.kind === 'sameFile'} onClick={() => { void toConfirm(); }}>{COPY.holder.nextConfirm}</Button>
+            </div>
           </div>
-        </>
+          <aside className="hv-panel up-info">
+            <h2 className="hv-h2-sm">{COPY.holder.localTitle}</h2>
+            <p className="hv-sub">{COPY.holder.localText}</p>
+          </aside>
+        </div>
       )}
 
       {step === 'confirm' && prepared && cur && seq !== null && (
         <>
-          <h1 className="hv-q">{COPY.holder.q3}</h1>
           {race !== null && (
             <section className="hv-fail" data-testid="upload-race" data-seq={race} role="alert">
               <h2>{COPY.holder.failRaceTitle}</h2>
@@ -441,36 +475,43 @@ function Upload({ ctx }: { ctx: HolderCtx }) {
               <p className="hv-sub">{t(COPY.holder.failRaceSeq, { n: race + 1 })}</p>
             </section>
           )}
-          <section className="hv-panel" aria-labelledby="yes-h">
-            <h2 id="yes-h" className="hv-h2-sm">{COPY.holder.yesTitle}</h2>
-            <dl className="hv-dl" data-testid="confirm-values">
-              <dt>{COPY.holder.yesAsset}</dt><dd className="hv-mono">{t(COPY.market.code, { code: shortAddr(cur.result.asset) })}</dd>
-              <dt>{COPY.holder.yesDoc}</dt><dd data-user-text="">{docLine}</dd>
-              <dt>{COPY.holder.yesSeq}</dt>
-              <dd data-testid="upload-seq" data-seq={seq}>
-                {t(COPY.holder.seqValue, { n: seq + 1 })}{fix?.correction ? ` · ${t(COPY.holder.fixBadge, { n: fix.correction })}` : ''}
-              </dd>
-              <dt>{COPY.holder.yesFp}</dt><dd className="hv-mono" data-value={toHex(prepared.docHash)}>{shortAddr(toHex(prepared.docHash))}</dd>
-              <dt>{COPY.holder.yesTime}</dt><dd>{COPY.holder.yesTimeValue}</dd>
-              <dt>{COPY.holder.yesWho}</dt><dd data-user-text="">{t(COPY.holder.yesWhoValue, { company: ctx.account.company ?? '' })}</dd>
-            </dl>
-            <p className="hv-sub">{COPY.holder.yesNote}</p>
-          </section>
-          <section className="hv-panel" aria-labelledby="no-h">
-            <h2 id="no-h" className="hv-h2-sm">{COPY.holder.noTitle}</h2>
-            <ul className="hv-ul">
-              <li>{COPY.holder.noContent}</li>
-              <li data-user-text="">{t(COPY.holder.noName, { name: file?.name ?? '' })}</li>
-              <li>{COPY.holder.noFile}</li>
-            </ul>
-          </section>
-          <section className="hv-panel" aria-labelledby="pack-h">
-            <h2 id="pack-h" className="hv-h2-sm">{COPY.holder.packTitle}</h2>
-            <p className="hv-sub">{COPY.holder.packLead}</p>
-            <div className="hv-row">
-              <Button variant="line" data-testid="upload-bundle-save" onClick={savePack}>{COPY.holder.packSave}</Button>
+          <div className="up-confirm">
+            <section className="hv-panel" aria-labelledby="yes-h">
+              <h2 id="yes-h" className="hv-h2-sm">{COPY.holder.yesTitle}</h2>
+              <dl className="up-rows" data-testid="confirm-values">
+                <div><dt>{COPY.holder.yesFp}</dt><dd className="hv-mono" data-value={toHex(prepared.docHash)}>{shortAddr(toHex(prepared.docHash))}</dd></div>
+                <div><dt>{COPY.holder.yesDoc}</dt><dd data-user-text="">{docLine}</dd></div>
+                <div>
+                  <dt>{COPY.holder.yesSeq}</dt>
+                  <dd data-testid="upload-seq" data-seq={seq}>
+                    {t(COPY.holder.seqValue, { n: seq + 1 })}{fix?.correction ? ` · ${t(COPY.holder.fixBadge, { n: fix.correction })}` : ''}
+                  </dd>
+                </div>
+                <div><dt>{COPY.holder.yesAsset}</dt><dd className="hv-mono">{shortAddr(cur.result.asset)}</dd></div>
+                <div><dt>{COPY.holder.yesTime}</dt><dd>{COPY.holder.yesTimeValue}</dd></div>
+                <div><dt>{COPY.holder.yesWho}</dt><dd data-user-text="">{t(COPY.holder.yesWhoValue, { company: ctx.account.company ?? '' })}</dd></div>
+              </dl>
+              <p className="hv-sub">{COPY.holder.yesNote}</p>
+            </section>
+            <section className="up-no" aria-labelledby="no-h">
+              <h2 id="no-h" className="hv-h2-sm">{COPY.holder.noTitle}</h2>
+              <dl className="up-rows">
+                <div><dt>{COPY.holder.noRowContent}</dt><dd>{COPY.holder.noValue}</dd></div>
+                <div><dt>{COPY.holder.noRowCompany}</dt><dd>{COPY.holder.noValue}</dd></div>
+                <div><dt>{COPY.holder.noRowMoney}</dt><dd>{COPY.holder.noValue}</dd></div>
+                <div><dt data-user-text="">{t(COPY.holder.noName, { name: file?.name ?? '' })}</dt><dd>{COPY.holder.noValue}</dd></div>
+              </dl>
+              <p className="hv-sub">{COPY.holder.noFile}</p>
+            </section>
+          </div>
+          <section className="up-pack" aria-labelledby="pack-h" data-saved={packSaved ? 'true' : 'false'}>
+            <span className="up-pack-mark" aria-hidden="true">{packSaved && <Check width={14} height={14} />}</span>
+            <div className="up-pack-body">
+              <h2 id="pack-h" className="hv-h2-sm">{COPY.holder.packTitle}</h2>
+              <p className="hv-sub">{COPY.holder.packLead}</p>
               {packSaved && <span className="hv-sub hv-num" data-testid="upload-bundle-saved" role="status">{t(COPY.holder.packSaved, { name: packSaved })}</span>}
             </div>
+            <Button variant="line" data-testid="upload-bundle-save" onClick={savePack}>{COPY.holder.packSave}</Button>
           </section>
           <div className="hv-bar">
             <Button variant="line" onClick={() => setStep('file')}>{COPY.holder.prev}</Button>
@@ -484,17 +525,17 @@ function Upload({ ctx }: { ctx: HolderCtx }) {
 
       {step === 'sign' && (
         <>
-          <h1 className="hv-q">
-            {progress?.stage === 'failed' ? COPY.holder.failOtherTitle
-              : progress?.stage === 'sent' ? COPY.holder.q4Sent : progress?.stage === 'confirmed' ? COPY.holder.q4Confirmed
-              : ctx.signer.kind === 'browser' ? COPY.holder.q4WaitBrowser : COPY.holder.q4Wait}
-          </h1>
-          <p className="hv-sub" data-user-text="">{docLine} · {COPY.holder.doneFp} <span className="hv-mono">{prepared ? shortAddr(toHex(prepared.docHash)) : ''}</span></p>
-          {progress && <TxProgress stage={progress.stage} text={fail ? undefined : progress.text} reached={progress.reached} signature={progress.signature} />}
-          <div className="hv-note">
-            <span>{ctx.signer.kind === 'browser' ? COPY.holder.browserKeyNote : COPY.holder.walletNote}</span>
-          </div>
-          <p className="hv-sub">{COPY.holder.notLocked}<Link href="/holder/uploads" className="hv-link">{COPY.holder.notLockedLink}</Link></p>
+          {progress && <div className="up-stages"><TxProgress stage={progress.stage} text={fail ? undefined : progress.text} reached={progress.reached} signature={progress.signature} /></div>}
+          <section className="hv-panel up-wait">
+            <h2 className="hv-q">
+              {progress?.stage === 'failed' ? COPY.holder.failOtherTitle
+                : progress?.stage === 'sent' ? COPY.holder.q4Sent : progress?.stage === 'confirmed' ? COPY.holder.q4Confirmed
+                : ctx.signer.kind === 'browser' ? COPY.holder.q4WaitBrowser : COPY.holder.q4Wait}
+            </h2>
+            <p className="hv-sub" data-user-text="">{docLine} · {COPY.holder.doneFp} <span className="hv-mono">{prepared ? shortAddr(toHex(prepared.docHash)) : ''}</span></p>
+            <p className="hv-sub">{ctx.signer.kind === 'browser' ? COPY.holder.browserKeyNote : COPY.holder.walletNote}</p>
+            <p className="hv-sub">{COPY.holder.notLocked}<Link href="/holder/uploads" className="hv-link">{COPY.holder.notLockedLink}</Link></p>
+          </section>
           {fail && (
             <FailCard
               fail={fail} docText={docText} docLine={docLine} fileName={file?.name ?? ''}
@@ -506,36 +547,44 @@ function Upload({ ctx }: { ctx: HolderCtx }) {
 
       {step === 'done' && done && cur && (
         <>
-          <section className="hv-panel" aria-labelledby="done-h" data-testid="upload-result" data-record={done.record} data-fp={done.docHash}>
-            <h1 id="done-h" className="hv-title">{COPY.holder.doneTitle}</h1>
-            <p className="hv-sub">{COPY.holder.doneLead}</p>
-            <dl className="hv-dl">
-              <dt>{COPY.holder.doneDoc}</dt><dd data-user-text="">{docLine}</dd>
-              <dt>{COPY.holder.doneAsset}</dt><dd data-user-text="">{cur.name}</dd>
-              <dt>{COPY.holder.doneFp}</dt><dd className="hv-mono" title={done.docHash}>{shortAddr(done.docHash)}</dd>
-              <dt>{COPY.holder.doneNo}</dt><dd className="hv-mono" title={done.record} data-testid="upload-record-no">{shortAddr(done.record)}</dd>
-              <dt>{COPY.holder.doneTime}</dt><dd className="hv-num" data-testid="upload-time">{done.createdAt !== null ? formatKst(done.createdAt) : COPY.common.loading}</dd>
-            </dl>
-            <div className="hv-row">
-              <a className="hv-sol" data-testid="upload-solana" href={explorerUrl('address', done.record, WEB_CONFIG.addresses.cluster, WEB_CONFIG.rpcUrl)}
-                target="_blank" rel="noopener noreferrer" aria-label={t(COPY.holder.solanaAria, { doc: pickedDocText })}>
-                {COPY.holder.solana} <span aria-hidden="true">↗</span>
-              </a>
+          {progress && <div className="up-stages"><TxProgress stage={progress.stage} reached={progress.reached} signature={progress.signature} /></div>}
+          <section className="hv-panel up-done" aria-labelledby="done-h" data-testid="upload-result" data-record={done.record} data-fp={done.docHash}>
+            <div className="up-done-main">
+              <h2 id="done-h" className="hv-title">{COPY.holder.doneTitle}</h2>
+              <p className="hv-sub">{COPY.holder.doneLead}</p>
+              <dl className="up-rows">
+                <div><dt>{COPY.holder.doneDoc}</dt><dd data-user-text="">{docLine}</dd></div>
+                <div><dt>{COPY.holder.doneAsset}</dt><dd data-user-text="">{cur.name}</dd></div>
+                <div><dt>{COPY.holder.doneFp}</dt><dd className="hv-mono" title={done.docHash}>{shortAddr(done.docHash)}</dd></div>
+                <div><dt>{COPY.holder.doneNo}</dt><dd className="hv-mono" title={done.record} data-testid="upload-record-no">{shortAddr(done.record)}</dd></div>
+                <div><dt>{COPY.holder.doneTime}</dt><dd className="hv-num" data-testid="upload-time">{done.createdAt !== null ? formatKst(done.createdAt) : COPY.common.loading}</dd></div>
+              </dl>
+              <div className="hv-row">
+                <a className="hv-sol" data-testid="upload-solana" href={explorerUrl('address', done.record, WEB_CONFIG.addresses.cluster, WEB_CONFIG.rpcUrl)}
+                  target="_blank" rel="noopener noreferrer" aria-label={t(COPY.holder.solanaAria, { doc: pickedDocText })}>
+                  {COPY.holder.solana} <span aria-hidden="true">↗</span>
+                </a>
+                <span className="hv-sub"><strong>{COPY.holder.solanaStrong}</strong>{COPY.holder.solanaNote} {WEB_CONFIG.addresses.cluster === 'devnet' ? COPY.holder.solanaDevnet : COPY.holder.solanaLocal}</span>
+              </div>
             </div>
-            <div className="hv-note">
-              <span><strong>{COPY.holder.solanaStrong}</strong>{COPY.holder.solanaNote} {WEB_CONFIG.addresses.cluster === 'devnet' ? COPY.holder.solanaDevnet : COPY.holder.solanaLocal}</span>
+            <div className="up-done-side" style={doneReq ? lineStyle(doneReq.category) : undefined}>
+              {doneReq && (
+                <>
+                  <p className="ha-h hv-num" data-user-text="">
+                    {t(COPY.holder.doneReq, { name: cur.name, total: doneReq.reqTotal, done: doneReq.reqDone })}
+                  </p>
+                  <StationLine category={doneReq.category} strip={doneReq.line} big />
+                  <StationMonths strip={doneReq.line} />
+                  {doneReq.missing.length > 0 && <p className="hv-sub" data-user-text="">{t(COPY.holder.doneMissing, { docs: doneReq.missing.map((m) => m.label).join(', ') }).replace(/^ · /, '')}</p>}
+                </>
+              )}
+              <p className="hv-sub">{COPY.holder.doneWeekNote}</p>
+              <div className="up-done-acts">
+                <Link href="/holder/uploads" className={buttonClass('primary')} data-testid="upload-see-list">{COPY.holder.seeList}</Link>
+                <Button variant="line" data-testid="upload-another" onClick={restart}>{COPY.holder.another}</Button>
+              </div>
             </div>
           </section>
-          {doneReq && (
-            <p className="hv-sub hv-num" data-user-text="">
-              {t(COPY.holder.doneReq, { name: cur.name, total: doneReq.reqTotal, done: doneReq.reqDone })}
-              {doneReq.missing.length > 0 && t(COPY.holder.doneMissing, { docs: doneReq.missing.map((m) => m.label).join(', ') })}
-            </p>
-          )}
-          <div className="hv-actions">
-            <Button data-testid="upload-another" onClick={restart}>{COPY.holder.another}</Button>
-            <Link href="/holder/uploads" className={buttonClass('line')} data-testid="upload-see-list">{COPY.holder.seeList}</Link>
-          </div>
         </>
       )}
     </>

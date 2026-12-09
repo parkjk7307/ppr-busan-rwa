@@ -27,6 +27,49 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const badQuery = (m: string) => new HttpError(400, 'BAD_QUERY', m);
 
 /**
+ * 판정이 뒤로 가지 않게 지킴(live-demo 브랜치, DECISIONS D-LIVE-34, 2026-12-09).
+ * 라이브 데모의 개발망 RPC가 뒤처진 노드로 답할 때가 있어 같은 자산의 기록이 덜 읽히거나("Minimum context slot has not been reached"로) 실패함.
+ * 공개 장부의 기록은 지워지지 않으므로(등록부에 지우는 명령이 없음) 기록 수가 앞서 읽은 것보다 적으면 잘못 읽은 것으로 봄.
+ * - 실패했거나, 0건이거나, 앞서 읽은 것보다 적으면 한 번 더 읽음
+ * - 그래도 적거나 실패하면 앞서 읽은 판정 글로 답하고 서버 기록에 남김(앞서 읽은 것이 없으면 읽힌 대로, 실패면 그 오류)
+ * - "없는 자산"은 다시 읽지 않고 그대로 던짐
+ * 서버가 떠 있는 동안만 기억함. 자산마다 판정 글 하나
+ */
+export class JudgeGuard {
+  private best = new Map<string, { records: number; body: string }>();
+  constructor(private log: (m: string) => void) {}
+  async read<R extends { records: readonly unknown[] }>(
+    asset: string, judge: () => Promise<R>, toBody: (r: R) => string, isNotFound: (e: unknown) => boolean,
+  ): Promise<string> {
+    const prev = this.best.get(asset);
+    let got: R | null = null;
+    let error: unknown = null;
+    for (let i = 0; i < 2; i++) {
+      try {
+        const r = await judge();
+        if (!got || r.records.length > got.records.length) got = r;
+      } catch (e) {
+        if (isNotFound(e)) throw e;
+        error = e;
+      }
+      if (got && got.records.length > 0 && (!prev || got.records.length >= prev.records)) break;
+    }
+    if (!got) {
+      if (!prev) throw error;
+      this.log(`[assets] ${asset}: 읽지 못해 앞서 읽은 ${prev.records}건으로 답함(${(error as Error)?.message ?? String(error)})`);
+      return prev.body;
+    }
+    if (prev && got.records.length < prev.records) {
+      this.log(`[assets] ${asset}: 기록이 ${got.records.length}건만 읽힘. 앞서 읽은 ${prev.records}건으로 답함`);
+      return prev.body;
+    }
+    const body = toBody(got);
+    this.best.set(asset, { records: got.records.length, body });
+    return body;
+  }
+}
+
+/**
  * 자산 하나의 조회 임시 저장(10초, 주입한 시계). evict는 API-01 성공 때 그 자산에, clear는 자산 등록 성공 때 부름.
  * "없음"(NOT_FOUND)도 10초 저장해 없는 주소로 체인을 되풀이 읽지 않게 함(P2 코드 리뷰 1).
  */
@@ -111,7 +154,10 @@ export function registerAssets(app: FastifyInstance, deps: AssetsDeps) {
   };
   const judge = async (asset: Address) => loadAndJudge(judgeRpc, asset, { program: (await chainConfig()).program });
   /** 자산 하나의 API-03 글자(5번 3.4절). API-02도 같은 임시 저장(10초)을 써서 10초 안에는 다시 판정하지 않음(D-51) */
-  const detail = (asset: Address) => cache.get(asset, async () => toCanonicalJson(await judge(asset)));
+  const guard = new JudgeGuard(log);
+  const detail = (asset: Address) => cache.get(asset, () => guard.read(asset, () => judge(asset), toCanonicalJson, (e) => e instanceof AssetNotFoundError));
+  /** 목록에서 앞서 본 자산 주소(전체 / 자산 종류마다). 서버가 떠 있는 동안만 기억함 */
+  const known = new Map<string, Set<Address>>();
 
   app.get('/api/assets', async (req, reply) => {
     limit(req.ip);
@@ -129,11 +175,26 @@ export function registerAssets(app: FastifyInstance, deps: AssetsDeps) {
     const c = await chainConfig();
     // 걸러 읽기 조건은 화면(서버가 꺼졌을 때)과 같은 @ppr/judge assetListFilters(P3 Task 5 리뷰)
     const filters = assetListFilters({ assetType: type ?? undefined, idHash: idHash ?? undefined });
-    const accts = await judgeRpc.getProgramAccounts(c.program, { commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 0 }, filters }).send();
+    const readList = () => judgeRpc.getProgramAccounts(c.program, { commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 0 }, filters }).send();
+    // RPC 제공자가 걸러 읽기에 가끔 빈 목록을 돌려줌(라이브 데모의 개발망 RPC, DECISIONS D-LIVE-34). "자산 없음"으로 보이지 않게:
+    //  1) 빈 답은 한 번 더 읽어 봄
+    //  2) 앞서 본 자산 주소를 기억해 합침. 등록부에 자산 계정을 닫는 명령이 없어 한 번 본 주소는 계속 있음.
+    //     정말 없어졌다면 아래 판정에서 빠지고 서버 기록에 남음. 식별값으로 찾는 물음은 기억하지 않음(물음마다 달라 끝없이 늘 수 있음)
+    let read = await readList();
+    if (read.length === 0) read = await readList();
+    let assets = read.map((a) => a.pubkey);
+    if (idHash === null) {
+      const key = type === null ? 'all' : `type:${type}`;
+      const seen = known.get(key) ?? new Set<Address>();
+      known.set(key, seen);
+      for (const a of assets) seen.add(a);
+      if (assets.length < seen.size) log(`[assets] 걸러 읽기가 ${assets.length}건만 옴. 앞서 본 ${seen.size}건으로 답함`);
+      assets = [...seen];
+    }
     // 자산 하나의 판정이 실패해도 목록 전체를 500으로 만들지 않음: 그 자산은 빼고 서버 기록에 주소를 남김(P2 코드 리뷰 9).
     // 모두 실패하면(체인 접속 문제일 수 있음) 빈 목록으로 답하지 않고 첫 오류를 그대로 던짐
     let firstError: unknown = null;
-    const bodies = await mapLimit(accts.map((a) => a.pubkey), LIST_CONCURRENCY, async (asset) => {
+    const bodies = await mapLimit(assets, LIST_CONCURRENCY, async (asset) => {
       try {
         return await detail(asset);
       } catch (e) {

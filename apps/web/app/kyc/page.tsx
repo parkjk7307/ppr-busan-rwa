@@ -53,32 +53,9 @@ function RoleAndForm({ account }: { account: Account }) {
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV((x) => ({ ...x, [k]: e.target.value }));
 
-  if (!form || !role) {
-    return (
-      <section className="account-page" aria-labelledby="role-title" data-testid="role-step">
-        <header className="account-head">
-          <h1 id="role-title" className="page-title">{COPY.account.roleTitle}</h1>
-          <p className="account-lead">{COPY.account.roleLead}</p>
-        </header>
-        <OptionCards
-          name="account-role"
-          testId="role-options"
-          legend={COPY.account.roleLegend}
-          value={role}
-          onChange={(x) => setRole(x as 'firm' | 'holder')}
-          options={[
-            { value: 'firm', title: COPY.account.roleFirm, sub: COPY.account.roleFirmSub, testId: 'role-firm' },
-            { value: 'holder', title: COPY.account.roleHolder, sub: COPY.account.roleHolderSub, testId: 'role-holder' },
-          ]}
-        />
-        <Button block data-testid="role-next" disabled={!role} onClick={() => setForm(true)}>{COPY.account.next}</Button>
-      </section>
-    );
-  }
-
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !role) return;
     setBusy(true);
     setError(null);
     try {
@@ -89,35 +66,60 @@ function RoleAndForm({ account }: { account: Account }) {
     }
   };
 
+  // 와이어플로우 "들어오기 가입 회사 정보"(D-LIVE-31): 한 장에 역할 고르기(나란히 두 칸)와 회사 정보(두 줄 두 칸).
+  // 회사 정보는 역할을 고르고 "다음"을 누르면 그 아래에 펼쳐짐(역할은 그 자리에서 다시 고를 수 있음)
+  const open = form && !!role;
   return (
-    <section className="account-page" aria-labelledby="kyc-title">
-      <header className="account-head">
-        <h1 id="kyc-title" className="page-title">{COPY.account.kycTitle}</h1>
-        <p className="account-lead">{COPY.account.kycLead}</p>
-      </header>
-      <p className="mock-note" role="note" data-testid="kyc-mock">{COPY.account.kycMock}</p>
-      <form className="account-form" onSubmit={submit} noValidate>
-        <label className="field">
-          <span className="field-label">{COPY.account.company}</span>
-          <input data-testid="kyc-company" type="text" autoComplete="organization" value={v.company} onChange={set('company')} />
-        </label>
-        <label className="field">
-          <span className="field-label">{COPY.account.bizNo}</span>
-          <input data-testid="kyc-bizno" type="text" inputMode="numeric" value={v.bizNo} onChange={set('bizNo')} />
-          <span className="field-hint">{COPY.account.bizNoHint}</span>
-        </label>
-        <label className="field">
-          <span className="field-label">{COPY.account.contact}</span>
-          <input data-testid="kyc-contact" type="text" autoComplete="name" value={v.contact} onChange={set('contact')} />
-        </label>
-        <label className="field">
-          <span className="field-label">{COPY.account.title}</span>
-          <input data-testid="kyc-title" type="text" autoComplete="organization-title" value={v.title} onChange={set('title')} />
-        </label>
-        {error && <p className="error-line" role="alert">{error}</p>}
-        <Button type="submit" block data-testid="kyc-submit" disabled={busy}>{COPY.account.kycSubmit}</Button>
-        <Button variant="quiet" size="sm" onClick={() => setForm(false)}>{COPY.account.back}</Button>
-      </form>
+    <section className="kyc-page" aria-labelledby="role-title" data-testid="role-step">
+      <h1 id="role-title" className="kyc-h">{COPY.account.roleTitle}</h1>
+      <OptionCards
+        name="account-role"
+        testId="role-options"
+        legend={COPY.account.roleLegend}
+        value={role}
+        onChange={(x) => setRole(x as 'firm' | 'holder')}
+        options={[
+          { value: 'firm', title: COPY.account.roleFirm, sub: COPY.account.roleFirmSub, testId: 'role-firm' },
+          { value: 'holder', title: COPY.account.roleHolder, sub: COPY.account.roleHolderSub, testId: 'role-holder' },
+        ]}
+      />
+      {!open && (
+        <div className="kyc-bar">
+          <span className="mk-sub">{COPY.account.roleLead}</span>
+          <Button data-testid="role-next" disabled={!role} onClick={() => setForm(true)}>{COPY.account.next}</Button>
+        </div>
+      )}
+      {open && (
+        <form className="kyc-form" onSubmit={submit} noValidate aria-labelledby="kyc-title">
+          <h2 id="kyc-title" className="kyc-h kyc-h2">{COPY.account.kycTitle}</h2>
+          <p className="mk-sub">{COPY.account.kycLead}</p>
+          <div className="kyc-grid">
+            <label className="field">
+              <span className="field-label">{COPY.account.company}</span>
+              <input data-testid="kyc-company" type="text" autoComplete="organization" value={v.company} onChange={set('company')} />
+            </label>
+            <label className="field">
+              <span className="field-label">{COPY.account.bizNo}</span>
+              <input data-testid="kyc-bizno" type="text" inputMode="numeric" value={v.bizNo} onChange={set('bizNo')} />
+              <span className="field-hint">{COPY.account.bizNoHint}</span>
+            </label>
+            <label className="field">
+              <span className="field-label">{COPY.account.contact}</span>
+              <input data-testid="kyc-contact" type="text" autoComplete="name" value={v.contact} onChange={set('contact')} />
+            </label>
+            <label className="field">
+              <span className="field-label">{COPY.account.title}</span>
+              <input data-testid="kyc-title" type="text" autoComplete="organization-title" value={v.title} onChange={set('title')} />
+            </label>
+          </div>
+          <p className="mock-note" role="note" data-testid="kyc-mock">{COPY.account.kycMock}</p>
+          {error && <p className="error-line" role="alert">{error}</p>}
+          <div className="kyc-bar">
+            <span />
+            <Button type="submit" data-testid="kyc-submit" disabled={busy}>{COPY.account.kycSubmit}</Button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }

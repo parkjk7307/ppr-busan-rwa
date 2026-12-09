@@ -14,7 +14,7 @@ import { mapLimit } from '@ppr/chain';
 import { fromHex, verifyIssuerName } from '@ppr/core';
 import { AssetNotFoundError, assetListFilters, listedInMarket, loadAndJudge, type JudgeResultV2, type JudgeRpcV2 } from '@ppr/judge';
 import { ApiError, ServerUnreachableError } from './api';
-import { readIssuerV2NameHash, webRpc } from './chain';
+import { readIssuerV2NameHashes, webRpc, type MultiReadRpc } from './chain';
 import { WEB_CONFIG } from './config';
 import { shortAddr } from './format';
 import type { AssetMeta } from './market-view';
@@ -36,8 +36,8 @@ export type MarketSource = {
   get<T>(path: string): Promise<T | null>;
   /** GET /api/issuers(로그인한 계정 표로). 로그인하지 않았거나 자격이 없으면 null */
   issuerNames(): Promise<IssuerNameRow[] | null>;
-  /** 체인 IssuerV2의 name_hash. 등록된 보유자가 아니면 null */
-  chainNameHash(holder: string): Promise<Uint8Array | null>;
+  /** 보유자들의 체인 IssuerV2 name_hash를 한 번에(D-LIVE-36). 등록된 보유자가 아니면 그 자리는 null */
+  chainNameHashes(holders: string[]): Promise<Map<string, Uint8Array | null>>;
 };
 
 /** 이름 줄의 이름·소금으로 해시한 값이 체인 지문과 같을 때만 그 이름. 줄·소금·체인 지문 중 하나라도 없으면 null */
@@ -52,18 +52,17 @@ export function verifiedHolderName(rows: IssuerNameRow[] | null, holder: string,
 const toMeta = (asset: string, m: MetaRow | null | undefined, holderName: string | null): AssetMeta =>
   m ? { name: m.name, region: m.region, howItEarns: m.howItEarns, holderName } : { name: shortAddr(asset), region: '', howItEarns: null, holderName };
 
-/** 보유자마다 확인된 회사 이름(이름 줄이 있는 보유자만 체인 지문을 읽음, 같은 보유자는 한 번) */
+/** 보유자마다 확인된 회사 이름(이름 줄이 있는 보유자만 체인 지문을 읽음, 같은 보유자는 한 번, 체인에는 한 번에 묶어 물음) */
 async function holderNames(src: MarketSource, holders: string[]): Promise<Map<string, string | null>> {
   const out = new Map<string, string | null>();
   let rows: IssuerNameRow[] | null = null;
   try { rows = await src.issuerNames(); } catch { rows = null; } // 이름은 덤: 못 받으면 이름 없이 보임
   if (!rows || rows.length === 0) return out;
   const want = [...new Set(holders)].filter((h) => rows!.some((r) => r.pubkey === h));
-  await mapLimit(want, READ_CONCURRENCY, async (h) => {
-    let hash: Uint8Array | null = null;
-    try { hash = await src.chainNameHash(h); } catch { hash = null; }
-    out.set(h, verifiedHolderName(rows, h, hash));
-  });
+  if (want.length === 0) return out;
+  let hashes = new Map<string, Uint8Array | null>();
+  try { hashes = await src.chainNameHashes(want); } catch { /* 체인 지문을 못 읽음: 이름 없이 보임 */ }
+  for (const h of want) out.set(h, verifiedHolderName(rows, h, hashes.get(h) ?? null));
   return out;
 }
 
@@ -167,21 +166,40 @@ function webSource(): MarketSource {
         throw e;
       }
     },
-    async chainNameHash(holder) {
-      const hit = nameHashCache.get(holder);
-      if (hit) return hit;
-      const h = await readIssuerV2NameHash(webRpc(), WEB_CONFIG.addresses, holder as Address);
-      if (h) nameHashCache.set(holder, h);
-      return h;
+    async chainNameHashes(holders) {
+      const miss = holders.filter((h) => !nameHashCache.has(h));
+      if (miss.length > 0) {
+        const read = await readIssuerV2NameHashes(webRpc() as unknown as MultiReadRpc, WEB_CONFIG.addresses, miss as Address[]);
+        for (const [h, hash] of read) if (hash) nameHashCache.set(h, hash);
+      }
+      return new Map(holders.map((h) => [h, nameHashCache.get(h) ?? null] as const));
     },
+  };
+}
+
+/**
+ * 같은 때에 부른 읽기는 하나만 나가게 함(열쇠마다). 끝나면(성공·실패 모두) 잊어서 다음에는 새로 읽음: 답을 오래 쥐고 있지 않음.
+ * 둘러보기 화면·종 알림·저장한 자산 서랍이 한 화면에서 함께 목록을 읽기 때문(D-LIVE-36)
+ */
+export function sharedFlight<T>(read: () => Promise<T>): (key: string) => Promise<T> {
+  const flying = new Map<string, Promise<T>>();
+  return (key) => {
+    const hit = flying.get(key);
+    if (hit) return hit;
+    const p = read().finally(() => { if (flying.get(key) === p) flying.delete(key); });
+    flying.set(key, p);
+    return p;
   };
 }
 
 const webChain = () => ({ rpc: webRpc() as unknown as JudgeRpcV2, program: WEB_CONFIG.addresses.program });
 
-/** 둘러보기의 모든 자산(차례 없음, 화면이 sortCards로 정렬) */
+const marketFlight = sharedFlight(() => loadMarket(webSource(), webChain()));
+
+/** 둘러보기의 모든 자산(차례 없음, 화면이 sortCards로 정렬). 같은 때에 여러 곳이 불러도 한 번만 읽음 */
 export function fetchMarket(): Promise<MarketEntry[]> {
-  return loadMarket(webSource(), webChain());
+  // 회사 이름은 로그인한 계정만 받으므로 로그인 여부가 다르면 답을 나눠 쓰지 않음
+  return marketFlight(new AccountClient(WEB_CONFIG.relayUrl).loggedIn ? 'in' : 'out');
 }
 
 /** 자산 하나. 없으면 null */

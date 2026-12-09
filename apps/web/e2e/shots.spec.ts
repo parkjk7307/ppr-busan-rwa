@@ -66,8 +66,11 @@ test.describe.serial('shots 2판(캔버스 판마다)', () => {
     await expect(page.getByTestId('asset-row').first()).toBeVisible({ timeout: 30_000 });
     // 저장 둘, 비교함 셋
     for (const a of seed.assets.slice(0, 3)) {
-      const card = page.locator(`[data-testid="asset-row"][data-asset="${a.address}"]`);
-      await card.getByTestId('compare-button').click();
+      // 비교 단추는 가운데 칸에 있음(세 칸 작업대, D-LIVE-23): 줄을 골라 그 자산을 띄운 뒤 누름
+      await page.locator(`[data-testid="asset-row"][data-asset="${a.address}"] .mk-card-link`).click();
+      const pane = page.locator(`[data-testid="asset-preview"][data-asset="${a.address}"]`);
+      await expect(pane).toBeVisible();
+      await pane.getByTestId('compare-button').click();
     }
     for (const a of seed.assets.slice(0, 2)) {
       const save = page.locator(`[data-testid="asset-row"][data-asset="${a.address}"]`).getByTestId('save-button');
@@ -126,6 +129,7 @@ test.describe.serial('shots 2판(캔버스 판마다)', () => {
       await expect(row.getByTestId('handoff-upload-done').first()).toBeVisible({ timeout: 30_000 });
       await f.goto('/sourcing');
       await f.getByTestId('sourcing-tab-contacting').click();
+      await f.locator(`[data-testid="sourcing-pick"][data-asset="${a.address}"]`).click(); // 연락 중: 왼쪽 줄을 눌러 고름(D-LIVE-29)
       const open = f.locator(`[data-testid="sourcing-row"][data-asset="${a.address}"]`).getByTestId('open-bundle');
       await expect(open).toBeVisible({ timeout: 30_000 });
       const saved = f.waitForEvent('download');

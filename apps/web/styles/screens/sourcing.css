@@ -391,21 +391,28 @@
   transform: scale(0.96);
 }
 
+/* 읽지 않은 알림 수("노선 색" 테마, D-LIVE-23): 빨강 바탕의 수. 종 단추의 이름(aria-label)에도 수를 글로 적음 */
 .bell-count {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: -6px;
+  right: -6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
+  min-width: 20px;
+  height: 20px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--ink);
+  background: var(--alert);
+  box-shadow: 0 0 0 2.5px var(--canvas);
   color: var(--surface);
-  font-size: 11px;
-  font-weight: var(--w-heading);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.bell-ic {
+  display: inline-flex;
+  transform-origin: 50% 12%;
 }
 
 .bell-panel {
@@ -491,8 +498,8 @@
 }
 
 .bell-dot-new {
-  border-color: var(--ink);
-  background: var(--ink);
+  border-color: var(--alert);
+  background: var(--alert);
 }
 
 .bell-empty {

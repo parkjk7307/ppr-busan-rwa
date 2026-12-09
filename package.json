@@ -32,6 +32,10 @@
     "perf:detail": "pnpm --filter scripts perf:detail",
     "e2e:perf": "PPR_E2E_PERF=1 bash scripts/e2e.sh --grep TC-N-03",
     "holder:revoke": "pnpm --filter scripts holder:revoke",
-    "check:deployed": "pnpm --filter scripts check:deployed"
+    "check:deployed": "pnpm --filter scripts check:deployed",
+    "live:approve": "pnpm --filter scripts live:approve",
+    "live:holder": "pnpm --filter scripts live:holder",
+    "live:mock-holders": "pnpm --filter scripts live:mock-holders",
+    "live:wind": "pnpm --filter scripts live:wind"
   }
 }

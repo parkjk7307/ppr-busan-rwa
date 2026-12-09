@@ -10,19 +10,26 @@
 // - 자료는 lib/assets.ts fetchMarketAsset 한 곳(중계 서버 API-03 + 소개 칸, 2판 M0). 그린 뒤 브라우저가 체인에서 직접 판정해(judgeOnChain)
 //   투명성 값을 서버 값과 견주고, 다르면 공개 장부 값으로 보이며 맨 앞에 사실 안내(최종 검토 I-5). 규칙을 바꿀 수 있는 열쇠·마지막으로 바뀐 때는
 //   공개 장부에서 확인하기 칸에 사실로(I-3).
-// - 이름표: explorer-link, contact-request-button, mine-mark, asset-upgrade(data-authority, data-check: same·differs·unchecked)
-import { useEffect, useMemo, useState } from 'react';
+// - "노선 색" 테마(D-LIVE-24, 사용자 결정 2026-12-08): 머리에서 사진 자리를 빼고 자산 종류의 노선 색 표시·이름·사실 칸 넷·"어떻게 돈이 되나요"만.
+//   본문 위에 붙어 다니는 건너뛰기 줄(한눈에 보기 / 필수 문서 / 올린 기록 / 공개 장부에서 확인 — 누르면 그 자리로 감, 내용은 모두 그대로 펼쳐 둠),
+//   "한눈에 보기"에 달마다 올린 기록(노선 위의 역)과 연락 전에 볼 서류. 연락 요청·저장하기·비교는 오른쪽에 붙어 다니는 칸 하나로 모음
+// - 와이어플로우 "증권사 3"(D-LIVE-29): 머리의 수는 기록한 날·올린 문서·필수 문서(M / T)·마지막 올림 차례. "한눈에 보기"는 칸 없이
+//   "최근 12달 가운데 N달 올림" + 노선 + 연락 전에 볼 서류 줄(범례 없음, 모의 안내는 한 줄). 옆에는 연락 칸과 안내 한 줄만 두고
+//   "이 자산을 검토할 때 볼 것"은 본문 맨 아래로, "어떤 자산인가요"(무엇·누가·어디·어떻게 돈이 되나요 + 고객사가 쓴 소개)는 한눈에 보기 아래에 둠(D-LIVE-33에서 되살림).
+//   화면 틀의 이름표(class)는 dv-로 시작함: ad-로 시작하면 브라우저의 광고 차단 기능이 머리·노선·옆 칸을 숨김(D-LIVE-33)
+//   건너뛰기 줄은 진짜 탭으로 바꾸지 않음: e2e(demo·perf·screens)가 문서별 줄과 공개 장부 줄을 한 화면에서 함께 읽음
+// - 이름표: asset-nav, asset-actions, explorer-link, contact-request-button, mine-mark, asset-upgrade(data-authority, data-check: same·differs·unchecked)
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { isAddress } from '@solana/kit';
-import ImageIcon from '@neaticons/react/sharp-stroke/image';
 import CheckIcon from '@neaticons/react/sharp-stroke/check';
 import FileText from '@neaticons/react/sharp-stroke/file-text';
 import { COPY, t } from '../../../lib/copy';
 import { fetchMarketAsset, judgeOnChain, type MarketEntry } from '../../../lib/assets';
 import type { JudgeResultV2 } from '@ppr/judge';
 import { agoText, categoryLabel, docLabel, stripHint, type MarketCard } from '../../../lib/market-view';
-import { calendarDayText, calendarWeeks, dowText, reconcileWithChain, toAssetDetail, type AssetDetailView } from '../../../lib/asset-view';
+import { reconcileWithChain, toAssetDetail, type AssetDetailView, uploadHref } from '../../../lib/asset-view';
 import { formatKst, shortAddr } from '../../../lib/format';
 import { WEB_CONFIG } from '../../../lib/config';
 import { indexedDbKeyStore } from '@ppr/crypto';
@@ -31,7 +38,14 @@ import { uiErrorText } from '../../../lib/errors';
 import { EncKeyStep } from '../../../components/EncKeyStep';
 import { useSourcing } from '../../../components/useSourcing';
 import { MonthBars } from '../../../components/market/MonthBars';
+import { LineBadge, StationLine, StationMonths } from '../../../components/market/LineMark';
+import { lineStrip, lineStripOf } from '../../../lib/line-strip';
+import { lineStyle } from '../../../lib/category-line';
 import { CompareButton, SaveButton } from '../../../components/market/CardActions';
+import { FactLines } from '../../../components/market/FactLines';
+import { MONTHLY_MONTHS, docMonthRows, docOnceRows } from '../../../lib/doc-days';
+import { ON_TIME_DAYS } from '../../../lib/interest';
+import { mockHistoryFor } from '../../../lib/mock-history';
 import { useAccount } from '../../../components/AccountProvider';
 
 type View = { kind: 'loading' } | { kind: 'error'; text: string } | { kind: 'ready'; entry: MarketEntry };
@@ -118,98 +132,99 @@ function Detail({ entry }: { entry: MarketEntry }) {
         </ul>
       )}
 
-      <Head v={v} firm={firm} holder={holder} onNote={setNote} onFull={() => setNote(COPY.market.trayFull)} />
-      {note && <p className="mk-note" role="status">{note}</p>}
-
-      <div className="mk-detail-cols">
+      <div className="mk-detail-cols dv-cols">
         <div className="mk-detail-main">
-          <Story v={v} />
+          <Head v={v} />
+          {note && <p className="mk-note" role="status">{note}</p>}
+          <SectionNav v={v} />
+          <Overview v={v} />
           <Required v={v} />
           <DocRows v={v} />
-          <Calendar v={v} />
+          <DocDays v={v} />
           <Ledger v={v} />
-        </div>
-        <aside className="mk-detail-side" aria-label={COPY.market.lookTitle}>
-          {firm && <Contact card={c} onNote={setNote} />}
           <Checklist v={v} />
+        </div>
+        <aside className="mk-detail-side dv-side" aria-label={COPY.market.lookTitle}>
+          {firm && <Contact card={c} onNote={setNote} onFull={() => setNote(COPY.market.trayFull)} />}
+          {!firm && (c.mine || !holder) && (
+            <div className="mk-panel dv-acts" data-testid="asset-actions">
+              {c.mine && <Link href="/holder/upload" className="mk-main-btn mk-block">{COPY.market.goUpload}</Link>}
+              {c.mine && <p className="mk-sub">{COPY.market.mineNote}</p>}
+              {!c.mine && <p className="mk-sub mk-anon-inline">{COPY.market.anonNote}</p>}
+            </div>
+          )}
+          <p className="mk-sub dv-side-note">{COPY.market.facts.note}</p>
         </aside>
       </div>
     </div>
   );
 }
 
-function Head({ v, firm, holder, onNote, onFull }: { v: AssetDetailView; firm: boolean; holder: boolean; onNote(t: string): void; onFull(): void }) {
-  const c = v.card;
+const SECTIONS = ['overview', 'required', 'records', 'ledger'] as const;
+type SectionKey = (typeof SECTIONS)[number];
+
+/** 본문 위에 붙어 다니는 건너뛰기 줄. 내용은 숨기지 않고 그 자리로 옮겨 감. 지금 보이는 자리를 굵게 + 밑줄(aria-current) */
+function SectionNav({ v }: { v: AssetDetailView }) {
+  const N = COPY.market.detailNav;
+  const [now, setNow] = useState<SectionKey>('overview');
+  const root = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const seen = new Map<string, boolean>();
+    const io = new IntersectionObserver((es) => {
+      for (const e of es) seen.set(e.target.id, e.isIntersecting);
+      const first = SECTIONS.find((k) => seen.get(k));
+      if (first) setNow(first);
+    }, { rootMargin: '-140px 0px -55% 0px' });
+    for (const k of SECTIONS) { const el = document.getElementById(k); if (el) io.observe(el); }
+    return () => io.disconnect();
+  }, []);
+  const label: Record<SectionKey, React.ReactNode> = {
+    overview: N.overview,
+    required: <>{N.required} <b className="num">{v.card.reqTotal}</b></>,
+    records: <>{N.records} <b className="num">{v.card.total}</b></>,
+    ledger: N.ledger,
+  };
   return (
-    <section className="mk-panel mk-head" aria-labelledby="mk-asset-h">
-      <figure className="mk-photo">
-        <ImageIcon size={40} aria-hidden="true" />
-        <figcaption>{COPY.market.photoNone}</figcaption>
-      </figure>
-      <div className="mk-head-text">
-        <div className="mk-head-tags">
-          <span className="mk-tagx">{categoryLabel(c.category)}</span>
-          <span className="mk-tagx" data-user-text="">{c.region}</span>
-          <span className="mk-pill mk-pill-lg" title={c.asset}><i aria-hidden="true" /><span className="mk-mono">{t(COPY.market.code, { code: c.short })}</span></span>
-          {c.mine && <span className="mk-mine" data-testid="mine-mark">{COPY.market.mine}</span>}
-        </div>
-        <div className="mk-head-title">
-          <h1 id="mk-asset-h" data-user-text="">{c.name}</h1>
-          <p className="mk-sub">{c.holderName ? <span data-user-text="">{t(COPY.market.holderLine, { name: c.holderName })}</span> : COPY.market.holderUnknown}</p>
-        </div>
-        {c.howItEarns && (
-          <div className="mk-how">
-            <span className="mk-how-q">{COPY.market.howTitle}</span>
-            <span className="mk-how-a"><span data-user-text="">{c.howItEarns}</span> <span className="mk-how-by">{COPY.market.howByHolder}</span></span>
-          </div>
-        )}
-        <Facts c={c} />
-        <div className="mk-head-acts">
-          {firm && <a href="#contact" className="mk-main-btn mk-grow">{COPY.market.contactCta}</a>}
-          {firm && <CompareButton asset={c.asset} name={c.name} onFull={onFull} big />}
-          {firm && <SaveButton asset={c.asset} name={c.name} onNote={onNote} big />}
-          {c.mine && <Link href="/holder/upload" className="mk-main-btn">{COPY.market.goUpload}</Link>}
-          {c.mine && <p className="mk-sub">{COPY.market.mineNote}</p>}
-          {!firm && !holder && <p className="mk-sub mk-anon-inline">{COPY.market.anonNote}</p>}
-        </div>
+    <nav ref={root} className="dv-nav" aria-label={N.label} data-testid="asset-nav">
+      {SECTIONS.map((k) => (
+        <a key={k} href={`#${k}`} aria-current={now === k ? 'true' : undefined} onClick={() => setNow(k)}>{label[k]}</a>
+      ))}
+    </nav>
+  );
+}
+
+/** 한눈에 보기: 달마다 올린 기록(노선 위의 역)과 연락 전에 볼 서류 세 줄 */
+function Overview({ v }: { v: AssetDetailView }) {
+  const c = v.card;
+  const B = COPY.market.browse;
+  // 내 자산이면 공개 장부 기록만(모의 이력을 겹치지 않음). 그 밖에는 시연 자산의 모의 이력을 모의 역으로 겹쳐 열두 달(D-LIVE-25)
+  const line = useMemo(() => (c.mine ? lineStrip(c, null) : lineStripOf(c)), [c]);
+  return (
+    <section id="overview" className="mk-sec dv-over" aria-labelledby="dv-over-h" style={lineStyle(c.category)}>
+      <h2 id="dv-over-h" className="bw-sec num">{t(B.monthsOf, { months: line.cells.length, on: line.on })}</h2>
+      <div className="dv-line">
+        <StationLine category={c.category} strip={line} big />
+        <StationMonths strip={line} />
       </div>
+      <FactLines card={c} />
+      {line.mock && (
+        <p className="mk-list-note" data-testid="detail-mock-note">
+          <span className="mk-mock-mark" data-testid="mock-mark">{COPY.market.interest.mockTag}</span>{B.mockFoot}
+        </p>
+      )}
+      <Story v={v} />
     </section>
   );
 }
 
-function Facts({ c }: { c: MarketCard }) {
-  const m = COPY.market;
-  return (
-    <dl className="mk-facts">
-      <div className="mk-fact">
-        <dt className="visually-hidden">{m.factDaysSub}</dt>
-        <dd><b className="num">{c.days === 0 ? m.factToday : t(m.factDays, { days: c.days.toLocaleString('ko-KR') })}</b><span>{c.days === 0 ? m.factTodaySub : m.factDaysSub}</span></dd>
-      </div>
-      <div className="mk-fact">
-        <dt className="visually-hidden">{m.cmpRowTotal}</dt>
-        <dd><b className="num">{t(m.factTotal, { count: c.total })}</b><span>{t(m.factTotalSub, { month: c.thisMonth })}</span></dd>
-      </div>
-      <div className="mk-fact">
-        <dt className="visually-hidden">{m.cmpRowLatest}</dt>
-        <dd>
-          <b className="num">{c.lastAt === null ? m.factLatestNone : agoText(c.lastAt, c.now)}</b>
-          {c.lastAt !== null && <span className="num">{t(m.factLatestSub, { time: formatKst(c.lastAt).slice(5) })}</span>}
-        </dd>
-      </div>
-      <div className="mk-fact">
-        <dt className="visually-hidden">{m.factReqSub}</dt>
-        <dd><b className="num">{t(m.factReq, { total: c.reqTotal, done: c.reqDone })}</b><span>{m.factReqSub}</span></dd>
-      </div>
-    </dl>
-  );
-}
-
+/** 어떤 자산인가요: 무엇·누가·어디 + 고객사가 쓴 소개(어떻게 돈이 되나요는 머리에 있음)(어떤 회사인지, 무슨 일을 하는지). 사용자 요청으로 되살림(D-LIVE-33) */
 function Story({ v }: { v: AssetDetailView }) {
   const c = v.card;
   const m = COPY.market;
   return (
-    <section className="mk-sec" aria-labelledby="mk-story-h">
-      <h2 id="mk-story-h" className="mk-h2">{m.storyTitle}</h2>
+    <div className="dv-story" data-testid="asset-story">
+      <h2 className="mk-h2">{m.storyTitle}</h2>
       <div className="mk-panel mk-rows">
         <div className="mk-row-dl"><span>{m.storyWhat}</span><span data-user-text="">{t(m.storyWhatValue, { category: categoryLabel(c.category), name: c.name })}</span></div>
         <div className="mk-row-dl"><span>{m.storyWho}</span><span data-user-text="">{c.holderName ?? m.holderUnknown}</span></div>
@@ -221,7 +236,61 @@ function Story({ v }: { v: AssetDetailView }) {
           <blockquote data-user-text="" data-testid="asset-intro">{v.intro}</blockquote>
         </figure>
       )}
+    </div>
+  );
+}
+
+function Head({ v }: { v: AssetDetailView }) {
+  const c = v.card;
+  return (
+    <section className="mk-head dv-head" aria-labelledby="mk-asset-h">
+      <p className="dv-kicker">
+        <LineBadge category={c.category} />
+        <strong>{categoryLabel(c.category)}</strong>
+        <span className="dv-kicker-meta">
+          <span data-user-text="">{c.region}</span> · {c.holderName ? <span data-user-text="">{t(COPY.market.holderLine, { name: c.holderName })}</span> : COPY.market.holderUnknown}
+        </span>
+        <span className="dv-code" title={c.asset}><span className="mk-mono">{t(COPY.market.code, { code: c.short })}</span></span>
+        {c.mine && <span className="mk-mine" data-testid="mine-mark">{COPY.market.mine}</span>}
+      </p>
+      <h1 id="mk-asset-h" data-user-text="">{c.name}</h1>
+      <Facts c={c} />
+      {c.howItEarns && (
+        <div className="mk-how">
+          <span className="mk-how-q">{COPY.market.howTitle} <span className="mk-how-by">{COPY.market.howByHolder}</span></span>
+          <span className="mk-how-a" data-user-text="">{c.howItEarns}</span>
+        </div>
+      )}
     </section>
+  );
+}
+
+function Facts({ c }: { c: MarketCard }) {
+  const m = COPY.market;
+  const B = m.browse;
+  // 와이어플로우 "증권사 3"(D-LIVE-29): 기록한 날 · 올린 문서 · 필수 문서 · 마지막 올림(월-일 시:분:초)
+  return (
+    <dl className="mk-facts">
+      <div className="mk-fact">
+        <dt className="visually-hidden">{m.cmpRowDays}</dt>
+        <dd><b className="num">{c.days === 0 ? m.factToday : t(m.factDays, { days: c.days.toLocaleString('ko-KR') })}</b><span>{c.days === 0 ? m.factTodaySub : B.statDays}</span></dd>
+      </div>
+      <div className="mk-fact">
+        <dt className="visually-hidden">{m.cmpRowTotal}</dt>
+        <dd><b className="num">{t(m.factTotal, { count: c.total })}</b><span>{m.cmpRowTotal}</span></dd>
+      </div>
+      <div className="mk-fact">
+        <dt className="visually-hidden">{m.factReqSub}</dt>
+        <dd><b className="num">{c.reqDone} / {c.reqTotal}</b><span>{B.colDocs}</span></dd>
+      </div>
+      <div className="mk-fact">
+        <dt className="visually-hidden">{m.cmpRowLatest}</dt>
+        <dd>
+          <b className="num">{c.lastAt === null ? m.factLatestNone : agoText(c.lastAt, c.now)}</b>
+          <span className="num">{c.lastAt === null ? B.statLast : `${B.statLast} · ${formatKst(c.lastAt).slice(5)}`}</span>
+        </dd>
+      </div>
+    </dl>
   );
 }
 
@@ -252,14 +321,39 @@ function Required({ v }: { v: AssetDetailView }) {
         ))}
       </ul>
       {v.extraDocs.length > 0 && <p className="mk-sub">{t(m.extraDocs, { docs: v.extraDocs.map((d) => d.label).join(m.listJoin) })}</p>}
+      {c.mine && <Missing v={v} />}
     </section>
+  );
+}
+
+/** 빠진 필수 문서 알림(live-demo D-LIVE-10): 내 자산일 때만, 줄마다 바로 올리기 */
+function Missing({ v }: { v: AssetDetailView }) {
+  const m = COPY.market;
+  return (
+    <div className="mk-panel mk-missing" data-testid="missing-docs" data-count={v.missing.length}>
+      <p className="mk-record-title">{m.missingTitle}</p>
+      {v.missing.length === 0 ? <p className="mk-sub">{m.missingNone}</p> : (
+        <>
+          <p className="mk-sub">{m.missingLead}</p>
+          <ul className="mk-missing-list">
+            {v.missing.map((r) => (
+              <li key={r.docType} data-doc={r.docType}>
+                <Mark on={false} />
+                <span className="mk-req-name">{r.label}</span>
+                <Link href={uploadHref(v.card.asset, r.docType)} className="mk-line-btn" aria-label={t(COPY.holder.reqUploadAria, { doc: r.label })}>{COPY.holder.reqUpload}</Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 
 function DocRows({ v }: { v: AssetDetailView }) {
   const m = COPY.market;
   return (
-    <section className="mk-sec" aria-labelledby="mk-docs-h">
+    <section id="records" className="mk-sec" aria-labelledby="mk-docs-h">
       <div className="mk-sec-head">
         <h2 id="mk-docs-h" className="mk-h2">{m.docsTitle}</h2>
         <p>{m.docsLead}</p>
@@ -290,66 +384,68 @@ function DocRows({ v }: { v: AssetDetailView }) {
   );
 }
 
-function Calendar({ v }: { v: AssetDetailView }) {
-  const m = COPY.market;
+/** 문서별 올린 기록(live-demo D-LIVE-12 → 17): 한 번 서류는 있음/없음, 달마다 서류는 칸 하나가 한 달. 모의 이력은 점선 + "모의" */
+function DocDays({ v }: { v: AssetDetailView }) {
+  const G = COPY.market.grass;
   const c = v.card;
-  const [doc, setDoc] = useState<number | null>(null);
-  const weeks = useMemo(() => calendarWeeks(v.records, c.now, doc), [v.records, c.now, doc]);
-  const [sel, setSel] = useState<string | null>(c.lastAt !== null ? kstDate(c.lastAt) : null);
-  const selDay = weeks.flatMap((w) => w.days).find((d) => d.date === sel) ?? null;
-  const DOW_ROW = [0, 2, 4, 6];
+  const mock = useMemo(() => mockHistoryFor(c.name, c.now), [c.name, c.now]);
+  const once = useMemo(() => docOnceRows(v.records, mock, v.required.map((r) => r.docType)), [v.records, mock, v.required]);
+  const monthly = useMemo(() => docMonthRows(v.records, mock, c.now), [v.records, mock, c.now]);
+  const anyMock = once.some((r) => r.mock) || monthly.some((r) => r.cells.some((x) => x.mock));
   return (
-    <section className="mk-sec" aria-labelledby="mk-cal-h">
+    <section className="mk-sec" aria-labelledby="mk-dd-h" data-testid="doc-days" data-mock={anyMock ? 'true' : 'false'}>
       <div className="mk-sec-head">
-        <h2 id="mk-cal-h" className="mk-h2">{m.calTitle}</h2>
-        <p>{m.calLead}</p>
+        <h2 id="mk-dd-h" className="mk-h2">{G.title} {anyMock && <span className="mk-mock-mark" data-testid="mock-mark">{COPY.market.interest.mockTag}</span>}</h2>
+        <p>{G.lead}</p>
       </div>
-      <div className="mk-panel mk-cal">
-        <div className="mk-fchips" role="group" aria-label={m.calFilterLabel}>
-          <button type="button" className="mk-fchip" aria-pressed={doc === null} onClick={() => setDoc(null)}>{m.calAll}</button>
-          {v.calendarDocTypes.map((d) => (
-            <button key={d} type="button" className="mk-fchip" aria-pressed={doc === d} onClick={() => setDoc(d)}>{docLabel(d)}</button>
+      <div className="mk-panel mk-dd">
+        <h3 className="mk-dd-h3">{G.onceTitle}</h3>
+        <ul className="mk-dd-once" data-testid="doc-once">
+          {once.map((r) => (
+            <li key={r.docType} data-doc={r.docType} data-has={r.count > 0 ? 'true' : 'false'}>
+              <Mark on={r.count > 0} />
+              <span className="mk-dd-name">{docLabel(r.docType)}</span>
+              <span className="num mk-sub">
+                {r.lastAt === null ? G.onceNone : t(r.count > 1 ? G.onceHasMany : G.onceHas, { date: kstDate(r.lastAt), count: r.count })}
+                {r.mock && <span className="mk-mock-mark">{COPY.market.interest.mockTag}</span>}
+              </span>
+            </li>
           ))}
-        </div>
-        <div className="mk-cal-scroll">
-          <div className="mk-cal-grid">
-            <div className="mk-cal-dows" aria-hidden="true">
-              <span className="mk-cal-month" />
-              {[0, 1, 2, 3, 4, 5, 6].map((i) => <span key={i}>{DOW_ROW.includes(i) ? dowText(i) : ''}</span>)}
-            </div>
-            {weeks.map((w) => (
-              <div key={w.days[0]!.date} className="mk-cal-week">
-                <span className="mk-cal-month" aria-hidden="true">{w.month ? t(m.calMonth, { month: w.month }) : ''}</span>
-                {w.days.map((d) => {
-                  const lv = d.count === 0 ? 'none' : d.count === 1 ? 'l1' : 'l2';
-                  return d.future
-                    ? <span key={d.date} className="mk-gc mk-gc-future" aria-hidden="true" />
-                    : (
-                      <button
-                        key={d.date}
-                        type="button"
-                        className={`mk-gc mk-gc-${lv}`}
-                        aria-pressed={sel === d.date}
-                        aria-label={calendarDayText(d).label}
-                        onClick={() => setSel(d.date)}
-                      />
+        </ul>
+        <h3 className="mk-dd-h3">{G.monthlyTitle} <span className="mk-sub">{t(G.monthlyLead, { months: MONTHLY_MONTHS })}</span></h3>
+        {monthly.length === 0 ? <p className="mk-sub">{G.monthlyEmpty}</p> : (
+          <div className="mk-dd-scroll" data-testid="doc-monthly">
+            {monthly.map((r) => (
+              <div key={r.docType} className="mk-dd-row" data-doc={r.docType}>
+                <span className="mk-dd-name">{docLabel(r.docType)}</span>
+                <ol className="mk-dd-cells" aria-label={docLabel(r.docType)}>
+                  {r.cells.map((x) => {
+                    const label = t(x.mock ? G.cellMock : G.cell, { year: x.y, month: x.m, doc: docLabel(r.docType), state: G.state[x.state] });
+                    return (
+                      <li key={`${x.y}-${x.m}`} className="mk-dd-month">
+                        <span className="mk-dd-cell" data-state={x.state} data-mock={x.mock ? 'true' : undefined} title={label} aria-hidden="true" />
+                        <span className="num mk-dd-m" aria-hidden="true">{x.m}</span>
+                        <span className="visually-hidden">{label}</span>
+                      </li>
                     );
-                })}
+                  })}
+                </ol>
               </div>
             ))}
           </div>
-        </div>
-        <div className="mk-cal-legend">
-          <span><span className="mk-gc mk-gc-none" aria-hidden="true" />{m.calLegend0}</span>
-          <span><span className="mk-gc mk-gc-l1" aria-hidden="true" />{m.calLegend1}</span>
-          <span><span className="mk-gc mk-gc-l2" aria-hidden="true" />{m.calLegend2}</span>
-        </div>
-        <div role="status" className="num mk-cal-sel">{selDay ? calendarDayText(selDay).selected : m.calPick}</div>
+        )}
+        <p className="mk-dd-legend">
+          <span><i className="mk-dd-cell" data-state="on" aria-hidden="true" />{t(G.legendOn, { days: ON_TIME_DAYS })}</span>
+          <span><i className="mk-dd-cell" data-state="uploaded" aria-hidden="true" />{G.legendUploaded}</span>
+          <span><i className="mk-dd-cell" data-state="late" aria-hidden="true" />{t(G.legendLate, { days: ON_TIME_DAYS })}</span>
+          <span><i className="mk-dd-cell" data-state="none" aria-hidden="true" />{G.legendNone}</span>
+          {anyMock && <span><i className="mk-dd-cell" data-state="on" data-mock="true" aria-hidden="true" />{G.legendMock}</span>}
+        </p>
+        {anyMock && <p className="mk-sub">{G.mockNote}</p>}
       </div>
     </section>
   );
 }
-
 function Ledger({ v }: { v: AssetDetailView }) {
   const m = COPY.market;
   const [all, setAll] = useState(false);
@@ -378,10 +474,14 @@ function Ledger({ v }: { v: AssetDetailView }) {
           {m.upgradeOpen} <span aria-hidden="true">↗</span>
         </a>
       </div>
+      <p className="mk-sub mk-src-help" data-testid="doc-source-help">{m.docSource.help}</p>
       <ol className="mk-records">
         {shown.map((r) => (
           <li key={r.address} className="mk-panel mk-record" data-record={r.address}>
             <p className="mk-record-title">{t(m.recordTitle, { doc: r.label })} <span className="mk-sub">{t(m.recordSeq, { seq: r.seq })}</span></p>
+            <p className="mk-src" data-src={r.source} data-testid="record-source">
+              <i aria-hidden="true" /><span className="visually-hidden">{m.docSource.label}: </span>{m.docSource[r.source]}
+            </p>
             {r.notes.length > 0 && (
               <ul className="mk-record-notes">
                 {r.notes.map((n) => <li key={n} data-testid="record-note">{n}</li>)}
@@ -413,7 +513,7 @@ function Ledger({ v }: { v: AssetDetailView }) {
   );
 }
 
-function Contact({ card, onNote }: { card: MarketCard; onNote(t: string): void }) {
+function Contact({ card, onNote, onFull }: { card: MarketCard; onNote(t: string): void; onFull(): void }) {
   const m = COPY.market;
   const api = useSourcing();
   const { signer } = useAccount();
@@ -460,12 +560,21 @@ function Contact({ card, onNote }: { card: MarketCard; onNote(t: string): void }
       )}
       {noKey && <p className="mk-note" role="status" data-testid="contact-need-key">{m.contactNeedKey}</p>}
       {sent ? (
-        <p className="mk-note" role="status" data-testid="contact-request-sent">
-          {m.contactSent} <Link href="/sourcing">{m.contactSeeMine}</Link>
-        </p>
+        <>
+          {/* 와이어플로우 "요청 보낸 뒤"(D-LIVE-30): 먹색 안내 칸 + "내 소싱 열기". 연락 요청은 서버로 보내는 일이라 체인 거래의 세 단계는 보이지 않음 */}
+          <p className="dv-sent" role="status" data-testid="contact-request-sent">
+            <strong>{m.contactSentTitle}</strong>
+            <span>{m.contactSent}</span>
+          </p>
+          <Link href="/sourcing" className="mk-main-btn mk-block">{m.contactSeeMine}</Link>
+        </>
       ) : (
         <button type="button" className="mk-main-btn mk-block" data-testid="contact-request-button" disabled={busy || noKey || (original && !keyReady)} onClick={send}>{m.contactCta}</button>
       )}
+      <div className="dv-act-row" data-testid="asset-actions">
+        <SaveButton asset={card.asset} name={card.name} onNote={onNote} big />
+        <CompareButton asset={card.asset} name={card.name} onFull={onFull} big />
+      </div>
     </section>
   );
 }

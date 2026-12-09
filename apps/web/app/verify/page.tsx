@@ -18,6 +18,7 @@ import { webRpc } from '../../lib/chain';
 import { bundleErrorText, emptyTotals, findRecordByFile, parseSaltHex, verifyBundleV2, type BundleRow, type VerifyResult } from '../../lib/bundle-verify';
 import { checkSummary, periodText, rowDocName } from '../../lib/check-view';
 import { CheckRows, SolanaNote, type LabelMap } from '../../components/CheckRows';
+import { LedgerTrace } from '../../components/LedgerTrace';
 import { Certificate, useCertificatePrint } from '../../components/Certificate';
 import { Disclosure } from '../../components/ui/Disclosure';
 import { DropZone } from '../../components/ui/DropZone';
@@ -115,7 +116,7 @@ export default function VerifyPage() {
 
   const summary = outcome ? checkSummary(outcome.totals) : null;
   return (
-    <div className="market-page ck-page">
+    <div className="market-page ck-page vf-page">
       <section className="ck-head" aria-labelledby="ck-h">
         <div className="ck-tags">
           <span className="mk-pill"><i aria-hidden="true" />{COPY.check.tag}</span>
@@ -158,6 +159,9 @@ export default function VerifyPage() {
         </Disclosure>
         {error && <p className="error-line" role="alert">{error}</p>}
       </section>
+
+      {/* Solana 공개 장부와 맞춰 본 과정(D-LIVE-39): 맞춰 본 줄이 있을 때만 */}
+      {outcome && outcome.rows.length > 0 && <LedgerTrace result={outcome} asset={null} />}
 
       {outcome && (
         <section className="mk-panel ck-list" aria-live="polite" aria-labelledby="ck-res-h">

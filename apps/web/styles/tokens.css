@@ -1,14 +1,15 @@
 /*
  * 디자인 토큰(D 단계 Task 1, 설계서 4절, 시안 3개의 값 그대로).
  * - 색 hex는 이 파일의 :root 안에만 둔다(test/design-tokens.test.ts, DR-25). 다른 파일은 var(--…)만 쓴다.
- * - 빨강·노랑 없음. 초록은 2판 S2(ADR-0008 캔버스)의 에메랄드 하나: 브랜드(링크·주 단추)와 채운 칸에만(--brand-*). 판단 색으로 쓰지 않음.
+ * - "노선 색" 테마(사용자 결정 2026-12-08, DECISIONS D-LIVE-23): 주 단추·링크·채운 칸은 먹색(--brand-*), 자산 종류마다 노선 색 하나(--cat-1~10),
+ *   읽지 않은 알림 수에만 빨강 하나(--alert). 노선 색은 종류를 가를 뿐 좋고 나쁨을 뜻하지 않음. 판단 색으로 쓰지 않음.
  * - 상태는 글자 + 칸 모양(채운 칸/빈 칸/점 칸, ＝/≠)으로 나타낸다.
  * - 움직임은 240ms 이하. 반복은 ppr-sweep(1200ms)·ppr-breathe(1100ms) 둘만, 자료가 실제로 바뀌는 동안만.
  * - 층: 모의 띠(--z-mock)가 가장 위.
  */
 
 :root {
-  /* 색: 차가운 회백 바탕, 거의 검은 글자, 청흑 잉크 하나 */
+  /* 색: 차가운 회백 바탕, 거의 검은 글자, 먹색 하나 */
   --canvas: #F4F5F7;
   --surface: #FFFFFF;
   --paper: #FBFAF6;
@@ -17,9 +18,10 @@
   --ink-3: #646C7A;
   --line: #DEE1E6;
   --line-2: #C3C8D0;
-  --accent: #1E2B46;
-  --accent-press: #141E33;
-  --accent-hover: #2A3858;
+  /* "노선 색" 테마(D-LIVE-24): 청흑 잉크였던 강조색을 먹색으로(단추 색을 화면마다 같게) */
+  --accent: #141820;
+  --accent-press: #0C0F15;
+  --accent-hover: #2A303C;
   --accent-soft: #E7EAF1;
   --accent-soft-hover: #DEE2EB;
   --accent-soft-press: #DADFE9;
@@ -29,13 +31,30 @@
   --option-on: #FAFBFD;
   --disabled: #C8CDD5;
   --seg: #D3D7DD;
-  /* 2판 S2(ADR-0008 캔버스 Main·Asset·Shortlist·Phone): 에메랄드 하나. 링크·주 단추(--brand), 누름(--brand-press),
-     채운 칸·올라옴 표시(--brand-fill), "어떻게 돈이 되나요" 바탕(--brand-soft), 먹색 위 글자·단추(--brand-on-ink) */
-  --brand: #047857;
-  --brand-press: #065F46;
-  --brand-fill: #059669;
-  --brand-soft: #ECFDF5;
-  --brand-on-ink: #6EE7B7;
+  /* "노선 색" 테마(D-LIVE-23, 2판 S2의 에메랄드를 대신함): 주 단추·링크(--brand), 누름·올림(--brand-press), 채운 칸(--brand-fill),
+     옅은 칸 바탕(--brand-soft), 먹색 위의 옅은 표시(--brand-on-ink) */
+  --brand: #141820;
+  --brand-press: #2A303C;
+  --brand-fill: #141820;
+  --brand-soft: #ECEEF3;
+  --brand-on-ink: #C9CED8;
+  /* 저장한 자산 칸의 바탕, 읽지 않은 알림 수 */
+  --rail: #ECEEF3;
+  --alert: #D92D3A;
+  /* 로그인 화면 왼쪽 칸의 밤색 바탕(와이어플로우 "증권사 1 로그인", D-LIVE-26) */
+  --night: #101935;
+  /* 자산 종류의 노선 색(종류 번호 1~10: 미술품, 저작권·IP, 한우·농축산, 와인·위스키 재고, 선박·항공기 엔진, 에너지 설비, 부동산 지분, 매출채권, 특허, 기타).
+     흰 글자와 4.5:1 이상. 종류 이름의 첫 글자와 늘 함께 씀(lib/category-line.ts) */
+  --cat-1: #7B4FD6;
+  --cat-2: #C2408F;
+  --cat-3: #657A10;
+  --cat-4: #9B2C4A;
+  --cat-5: #2156C9;
+  --cat-6: #0B7C7C;
+  --cat-7: #B85E06;
+  --cat-8: #1877B0;
+  --cat-9: #4B50C8;
+  --cat-10: #5B6472;
 
   /* 반투명: 먹색 잉크의 옅은 막, 위쪽 틀의 유리, 모의 띠의 빗금 */
   --ink-a06: rgba(20,24,32,.06);
@@ -50,6 +69,12 @@
   --sheet-shadow: 0 -12px 40px -12px rgba(14,18,26,.30);
   --paper-shadow: 0 1px 2px rgba(20,24,32,.06), 0 12px 32px -18px rgba(20,24,32,.28);
   --sweep: rgba(30,43,70,.14);
+  /* 세 칸 작업대(D-LIVE-23): 고른 줄의 떠오름, 뜨는 상자의 그림자, 알림 수의 흰 테 */
+  --row-shadow: 0 8px 22px -10px rgba(18,21,28,.35);
+  --pop-shadow: 0 18px 44px -16px rgba(18,21,28,.45);
+  --tray-shadow: 0 16px 40px -14px rgba(18,21,28,.55);
+  /* 칸(카드): 테두리 대신 옅은 그림자(D-LIVE-24) */
+  --card-shadow: 0 1px 2px rgba(18,21,28,.05), 0 10px 28px -18px rgba(18,21,28,.30);
 
   /* 글자: Pretendard 하나(D-153). 본문 15px/1.6 */
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -112,6 +137,10 @@
   /* 2판 S2: 둘러보기·자산 상세·비교의 넓은 본문(캔버스 1240px), 폰 아래 탭 높이 */
   --content-wide: 1240px;
   --tabs-h: 60px;
+  /* 세 칸 작업대(D-LIVE-23): 가운데 살펴보기 칸과 오른쪽 저장한 자산 칸의 너비, 표 줄 높이 */
+  --pane-w: 396px;
+  --rail-w: 216px;
+  --h-trow: 62px;
 
   /* 움직임 */
   --ease-out: cubic-bezier(.23,1,.32,1);
@@ -128,6 +157,8 @@
   /* 2판 S2: 카드 안에서 늘린 링크 위로 단추를 올림 */
   --z-raise: 1;
   --z-top: 10;
+  /* 세 칸 작업대: 위쪽 틀 바로 아래의 뜨는 상자(거르기 고르기) */
+  --z-pop: 8;
   --z-dock: 20;
   --z-sheet: 40;
   --z-mock: 60;

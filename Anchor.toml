@@ -7,10 +7,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-registry = "C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF"
+registry = "FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8"
 
 [programs.devnet]
-registry = "C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF"
+registry = "FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8"
 
 [provider]
 cluster = "localnet"

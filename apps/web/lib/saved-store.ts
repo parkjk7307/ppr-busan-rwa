@@ -43,3 +43,19 @@ export function useIsSaved(asset: string): boolean {
     () => false,
   );
 }
+
+/** 저장 모음 전체(서랍용, D-LIVE-19). 바뀔 때만 새 값이라 useSyncExternalStore에 그대로 씀 */
+export function useSavedSet(): ReadonlySet<string> | null {
+  return useSyncExternalStore(
+    (cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    () => saved,
+    () => null,
+  );
+}
+
+/** 저장한 자산만, 최근에 저장한 것부터(저장 모음 차례의 거꾸로, 순위 아님). 둘러보기 목록에 없는 주소는 뺌 */
+export function savedCards<T extends { asset: string }>(cards: readonly T[], set: ReadonlySet<string> | null): T[] {
+  if (!set) return [];
+  const byAsset = new Map(cards.map((c) => [c.asset, c]));
+  return [...set].reverse().map((a) => byAsset.get(a)).filter((c): c is T => c !== undefined);
+}

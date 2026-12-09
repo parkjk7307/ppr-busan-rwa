@@ -119,3 +119,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 데모용 간단 로그인(live-demo 브랜치에만, D-LIVE-8): 이메일 로그인 위 한 덩어리 */
+.account-demo {
+  gap: 10px;
+  margin-bottom: 24px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}

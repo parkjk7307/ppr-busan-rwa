@@ -5,7 +5,12 @@
 // - 이미 받았거나 기한이 지났으면 저장해 둔 꾸러미 파일을 넣어 다시 맞춰 봄(서버를 부르지 않음).
 // - 결과: 위 칸 = 요약(＝ 모두 같음 / ≠ N건 중 M건) + "일치" 안내 문장(늘) + 공개 장부 시각 + 대조 확인서 받기,
 //   아래 = 문서별 줄(CheckRows), 옆 = 어떻게 맞춰 봤나요? · 다를 때는 이렇게 보여요(보기).
-// - 이름표: receive-page, receive-status(data-state), receive-summary(data-result), verify-caveat, certificate-button, receive-save, receive-drop, check-row
+// - 와이어플로우 "증권사 6"·"받은 꾸러미 다를 때"(D-LIVE-29): 머리 한 줄(도착 · 문서 수 · 안내), 결과 띠(모두 같으면 먹색, 다른 것이 있으면 흰 바탕 + 먹색 테두리.
+//   오른쪽에 "대조 확인서 받기"), 표 한 장(문서·기간·지문·공개 장부에 남은 때·"지문 같음"/"달라요"). 옆의 설명 칸 둘은 빼고 표 아래 글로
+// - 데모 모드(D-LIVE-39, 사용자 요청 2026-12-09): 꾸러미를 이미 받았거나 기한이 지났거나 이 브라우저에 열쇠가 없어 더 나아갈 수 없을 때
+//   "모의 꾸러미로 해 보기" 단추. 그 자산의 모의 꾸러미(public/samples/bundles, 모두 "[모의 자료]" 파일)를 가져와 같은 대조를 함. 결과에 "모의" 표시
+// - 결과 아래에 "Solana 공개 장부와 이렇게 맞춰 봤어요"(components/LedgerTrace)와 줄마다 "Solana 기록 펼쳐 보기"(components/LedgerProof)
+// - 이름표: receive-demo, receive-demo-used, receive-page, receive-status(data-state), receive-summary(data-result), verify-caveat, certificate-button, receive-save, receive-drop, check-row
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -24,8 +29,9 @@ import { handoffApi, receiveClient } from '../../../lib/handoff-api';
 import { NoEncKeyError, handoffFileName, handoffView, receiveHandoff } from '../../../lib/handoff';
 import { bundleErrorText, verifyBundleV2, type BundleVerify } from '../../../lib/bundle-verify';
 import { receiveSummary, rowDocName, periodText } from '../../../lib/check-view';
-import { shortAddr } from '../../../lib/format';
 import { saveFile } from '../../../lib/upload';
+import { fetchSampleBundle, sampleBundleUrl } from '../../../lib/ledger-proof';
+import { LedgerTrace } from '../../../components/LedgerTrace';
 import { useAccount } from '../../../components/AccountProvider';
 import { CheckRows, SolanaNote, type LabelMap } from '../../../components/CheckRows';
 import { Certificate, useCertificatePrint } from '../../../components/Certificate';
@@ -81,6 +87,8 @@ function Receive({ id, wallet }: { id: number; wallet: Address }) {
   const [stage, setStage] = useState<Stage>({ kind: 'loading' });
   const [bundle, setBundle] = useState<{ bytes: Uint8Array; fileName: string } | null>(null);
   const [saved, setSaved] = useState(false);
+  // 모의 꾸러미(데모 모드): 그 자산의 것이 있는지, 지금 결과가 그것으로 맞춰 본 것인지, 가져오지 못했는지
+  const [sample, setSample] = useState<{ has: boolean; used: boolean; failed: boolean }>({ has: false, used: false, failed: false });
   const started = useRef(false);
   const cert = useCertificatePrint();
 
@@ -129,6 +137,9 @@ function Receive({ id, wallet }: { id: number; wallet: Address }) {
       const r = rows.find((x) => x.id === id) ?? null;
       if (!r) return setStage({ kind: 'noRequest' });
       setRow(r);
+      if (WEB_CONFIG.demoLogin) {
+        fetch(sampleBundleUrl(r.asset), { method: 'HEAD' }).then((res) => { if (res.ok) setSample((s) => ({ ...s, has: true })); }, () => {});
+      }
       fetchMarketAsset(r.asset).then((m) => setHead({ name: m?.meta.name ?? null, company: m?.meta.holderName ?? null }), () => {});
       client.request<{ labels: { docType: number; name: string }[] }>('GET', `/api/doc-labels/${encodeURIComponent(r.asset)}`).then(
         (l) => setLabels({ [r.asset]: Object.fromEntries(l.labels.map((x) => [x.docType, x.name])) }), () => {},
@@ -146,9 +157,32 @@ function Receive({ id, wallet }: { id: number; wallet: Address }) {
     try { bytes = new Uint8Array(await f.arrayBuffer()); } catch { return setStage({ kind: 'error', text: COPY.verify.readFailed }); }
     setBundle({ bytes, fileName: f.name });
     setSaved(false);
+    setSample((s) => ({ ...s, used: false, failed: false }));
     cert.clear();
     await check(row, bytes);
   };
+
+  const runSample = async () => {
+    if (!row) return;
+    const bytes = await fetchSampleBundle(row.asset);
+    if (!bytes) return setSample((s) => ({ ...s, failed: true }));
+    setBundle({ bytes, fileName: `${row.asset}.zip` });
+    setSaved(false);
+    setSample({ has: true, used: true, failed: false });
+    cert.clear();
+    await check(row, bytes);
+  };
+  // 더 나아갈 수 없는 자리에서만: 이미 받음·기한 지남(idle), 이 브라우저에 열쇠 없음(needKey)
+  const demoHere = sample.has && ((stage.kind === 'idle' && stage.view !== 'none') || stage.kind === 'needKey');
+  const demoButton = demoHere && (
+    <div className="ck-demo">
+      <button type="button" className="mk-dark-btn" data-testid="receive-demo" onClick={() => { void runSample(); }}>
+        <span className="mk-mock-mark">{COPY.market.interest.mockTag}</span>{COPY.receive.demoBundle}
+      </button>
+      <p className="mk-sub">{COPY.receive.demoBundleNote}</p>
+      {sample.failed && <p className="error-line" role="alert">{COPY.receive.demoBundleFailed}</p>}
+    </div>
+  );
 
   const result = stage.kind === 'done' ? stage.result : null;
   const summary = result ? receiveSummary(result.totals) : null;
@@ -161,22 +195,17 @@ function Receive({ id, wallet }: { id: number; wallet: Address }) {
         <Link href="/sourcing" className="ck-back"><ChevronLeft size={16} aria-hidden="true" />{COPY.receive.back}</Link>
       </nav>
       <section aria-labelledby="ck-h" className="ck-head">
-        {row && (
-          <div className="ck-tags">
-            <span className="mk-pill mk-mono" title={row.asset}><i aria-hidden="true" />{t(COPY.market.code, { code: shortAddr(row.asset) })}</span>
-            <span className="mk-sub num">
-              {[row.handoff ? t(COPY.receive.arrived, { time: formatKst(row.handoff.uploadedAt) }) : null, result ? t(COPY.receive.docCount, { count: total }) : null].filter(Boolean).join(' · ')}
-            </span>
-          </div>
-        )}
         <h1 id="ck-h" className="ck-h1" data-user-text="">{title}</h1>
-        <p className="mk-sub">
+        <p className="mk-sub num">
           {head.name && <span data-user-text="">{head.name} · </span>}
-          {COPY.receive.lead}
+          {[row?.handoff ? t(COPY.receive.arrived, { time: formatKst(row.handoff.uploadedAt).slice(5) }) : null, result ? t(COPY.receive.docCount, { count: total }) : null, COPY.receive.lead].filter(Boolean).join(' · ')}
         </p>
       </section>
 
-      <section aria-live="polite" className="mk-panel ck-top" data-testid="receive-status" data-state={stage.kind}>
+      <section
+        aria-live="polite" className={summary ? 'ck-top ck-banner' : 'mk-panel ck-top'} data-same={summary ? (summary.same ? 'true' : 'false') : undefined}
+        data-testid="receive-status" data-state={stage.kind}
+      >
         {stage.kind === 'loading' && <p className="muted-line" role="status">{COPY.common.loading}</p>}
         {stage.kind === 'receiving' && <p className="ck-wait-line" role="status"><span className="ck-wait" aria-hidden="true" />{COPY.receive.receiving}</p>}
         {stage.kind === 'checking' && (
@@ -196,11 +225,13 @@ function Receive({ id, wallet }: { id: number; wallet: Address }) {
               ? <p className="error-line" role="alert" data-testid="handoff-open-failed">{COPY.handoff.openFailed}</p>
               : <p data-testid="handoff-no-key">{COPY.receive.needKey}</p>}
             {row && <KeyImport wallet={wallet} onImported={() => { void receive(row); }} />}
+            {demoButton}
           </div>
         )}
         {stage.kind === 'idle' && (
           <div className="ck-key">
             <p>{stage.view === 'none' ? COPY.receive.notReady : stage.view === 'received' ? COPY.receive.receivedBefore : COPY.receive.expired}</p>
+            {demoButton}
           </div>
         )}
         {result && summary && (
@@ -209,7 +240,7 @@ function Receive({ id, wallet }: { id: number; wallet: Address }) {
             <p className="verify-caveat ck-caveat" data-testid="verify-caveat">{COPY.receive.caveat}</p>
             {result.chainNow && <p className="num mk-sub">{t(COPY.receive.checkedAt, { time: formatKst(result.chainNow.now) })}</p>}
             {result.otherAsset.length > 0 && <p className="mk-sub">{t(COPY.receive.otherAsset, { count: result.otherAsset.length })}</p>}
-            {saved && <p className="mk-sub" data-testid="receive-saved">{COPY.receive.saved}</p>}
+            {sample.used && <p className="mk-sub" data-testid="receive-demo-used"><span className="mk-mock-mark">{COPY.market.interest.mockTag}</span>{COPY.receive.demoBundleUsed}</p>}
           </div>
         )}
         {(result || (stage.kind === 'error' && bundle)) && (
@@ -235,34 +266,22 @@ function Receive({ id, wallet }: { id: number; wallet: Address }) {
         )}
       </section>
 
-      <div className="ck-cols">
-        <section aria-labelledby="ck-list-h" className="mk-panel ck-list">
+      {result && <LedgerTrace result={result} asset={row?.asset ?? null} />}
+
+      {/* 맞춰 볼 것이 없는 자리(이미 받음·열쇠 없음·오류)에서는 빈 결과 칸에 "읽고 있어요"를 띄워 두지 않음(D-LIVE-39) */}
+      {(result || stage.kind === 'loading' || stage.kind === 'receiving' || stage.kind === 'checking') && (
+        <section aria-labelledby="ck-list-h" className="mk-panel ck-list ck-table">
           <div className="ck-list-head">
             <h2 id="ck-list-h" className="ck-h2">{COPY.receive.listTitle}</h2>
-            <span className="mk-sub ck-legend">
-              <span><EqMark same />{COPY.receive.same}</span>
-              <span><EqMark same={false} />{COPY.receive.diff}</span>
-            </span>
+            {result && <span className="mk-sub num">{t(COPY.receive.docCount, { count: total })}</span>}
           </div>
           {result ? <CheckRows rows={result.rows} labels={labels} variant="receive" /> : <p className="mk-sub">{COPY.common.loading}</p>}
         </section>
-        <aside className="ck-side">
-          <section aria-labelledby="ck-how-h" className="mk-panel ck-card">
-            <h2 id="ck-how-h" className="ck-h3">{COPY.receive.howTitle}</h2>
-            <p>{COPY.receive.howText}</p>
-            <SolanaNote />
-          </section>
-          <section aria-labelledby="ck-ex-h" className="mk-panel ck-card">
-            <h2 id="ck-ex-h" className="ck-h3">{COPY.receive.exampleTitle} <span className="mk-sub">{COPY.receive.exampleTag}</span></h2>
-            <div className="ck-example">
-              <EqMark same={false} />
-              <div>
-                <p className="ck-row-title">{COPY.receive.exampleRow}</p>
-                <p className="ck-small">{COPY.receive.diffHelp}</p>
-              </div>
-            </div>
-          </section>
-        </aside>
+      )}
+      <div className="ck-foot">
+        {saved && <p className="mk-sub" data-testid="receive-saved">{COPY.receive.saved}</p>}
+        <p className="mk-sub">{COPY.receive.howText}</p>
+        <SolanaNote />
       </div>
 
       {result && cert.localNow !== null && (

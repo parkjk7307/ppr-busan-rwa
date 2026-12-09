@@ -124,7 +124,7 @@ test.describe('M3 화면(2판)', () => {
       const p = await anon.newPage();
       await p.goto('/');
       await expect(p.getByTestId('login-link')).toBeVisible();
-      expect(await menuIds(p)).toEqual(['menu-search']);
+      expect(await menuIds(p)).toEqual(['menu-search', 'menu-verify']);
       await p.setViewportSize(PHONE);
       await expect(p.locator('nav.mk-tabs')).toBeVisible();
       expect(await tabIds(p)).toEqual(['tab-browse', 'tab-verify']);
@@ -134,7 +134,7 @@ test.describe('M3 화면(2판)', () => {
 
     await firm.page.goto('/');
     await expect(firm.page.getByTestId('menu-sourcing')).toBeVisible();
-    expect(await menuIds(firm.page)).toEqual(['menu-search', 'menu-sourcing']);
+    expect(await menuIds(firm.page)).toEqual(['menu-search', 'menu-compare', 'menu-sourcing']);
     await firm.page.setViewportSize(PHONE);
     expect(await tabIds(firm.page)).toEqual(['tab-browse', 'tab-compare', 'tab-sourcing']);
     await firm.page.setViewportSize(DESKTOP);
@@ -142,7 +142,7 @@ test.describe('M3 화면(2판)', () => {
     const h = holder.page;
     await h.goto('/');
     await expect(h.getByTestId('menu-holder-assets')).toBeVisible();
-    expect(await menuIds(h)).toEqual(['menu-search', 'menu-holder-assets', 'menu-holder-upload', 'menu-holder-requests']);
+    expect(await menuIds(h)).toEqual(['menu-search', 'menu-holder-assets', 'menu-holder-upload', 'menu-holder-uploads', 'menu-holder-requests']);
     await h.setViewportSize(PHONE);
     await expect(h.locator('nav.mk-tabs')).toBeVisible();
     expect(await tabIds(h)).toEqual(['tab-browse', 'tab-assets', 'tab-uploads']);
@@ -154,8 +154,8 @@ test.describe('M3 화면(2판)', () => {
     await expect(h.getByTestId('upload-row').first()).toBeVisible({ timeout: 30_000 });
     await assertScreen(h, '고객사 폰 올린 문서');
     // 문서 올리기·받은 연락 요청은 고객사 화면의 메뉴(폰은 위쪽 줄)
-    await expect(h.getByTestId('holder-nav-upload')).toBeVisible();
-    await expect(h.getByTestId('holder-nav-requests')).toBeVisible();
+    await expect(h.getByTestId('menu-holder-upload')).toBeVisible();
+    await expect(h.getByTestId('menu-holder-requests')).toBeVisible();
     await h.getByTestId('tab-assets').click();
     await expect(h).toHaveURL(/\/holder\/assets$/);
     await h.setViewportSize(DESKTOP);
@@ -258,16 +258,24 @@ test.describe('M3 화면(2판)', () => {
     await expect(row).toBeVisible();
     // ③ 자산 종류만(찾기 칸은 비움)
     await page.getByTestId('search-input').fill('');
-    const rail = page.locator('aside.mk-rail');
-    const label = rail.locator('label.mk-ck').filter({ has: page.locator('input[type="checkbox"]') }).nth(seedAsset.category - 1);
+    // 거르기 단추 줄(세 칸 작업대, D-LIVE-23): "자산 종류" 단추를 누르면 고르는 상자가 뜸
+    await page.locator('[data-testid="filter-chip"][data-group="category"]').click();
+    const menu = page.getByTestId('filter-menu');
+    const label = menu.locator('label.mk-ck').filter({ has: page.locator('input[type="checkbox"]') }).nth(seedAsset.category - 1);
     await label.locator('input').check();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
     await expect(row).toBeVisible();
     for (const a of await page.getByTestId('asset-row').evaluateAll((els) => els.map((e) => e.getAttribute('data-asset')))) {
       expect(seed.assets.find((x) => x.address === a)?.category ?? seedAsset.category, `종류로 거른 결과 ${a}`).toBe(seedAsset.category);
     }
     await assertScreen(page, '찾기');
-    // 줄을 누르면 자산 상세
+    // 줄을 누르면 가운데 칸에서 그 자산을 살펴보고(세 칸 작업대, D-LIVE-23), "자세히 보기"로 자산 상세
     await row.locator('.mk-card-link').click();
+    const pane = page.locator(`[data-testid="asset-preview"][data-asset="${seedAsset.address}"]`);
+    await expect(pane).toBeVisible();
+    await expect(row).toHaveAttribute('aria-current', 'true');
+    await pane.getByTestId('preview-detail').click();
     await expect(page).toHaveURL(new RegExp(`/asset/${seedAsset.address}$`));
     await expect(page.getByTestId('required-docs')).toBeVisible({ timeout: 30_000 });
   });
@@ -313,7 +321,7 @@ test.describe('M3 화면(2판)', () => {
     // 증권사 A: 저장 → 내 소싱 저장함에서 제외 → 지난 업체에 나만 보는 메모
     await f.goto(`/asset/${target.address}`);
     await expect(f.getByTestId('contact-request-button')).toBeVisible({ timeout: 30_000 });
-    const save = f.locator('.mk-head [data-testid="save-button"]').first();
+    const save = f.locator('[data-testid="asset-actions"] [data-testid="save-button"]').first();
     if ((await save.getAttribute('aria-pressed')) !== 'true') await save.click();
     await expect(save).toHaveAttribute('aria-pressed', 'true');
     await f.goto('/sourcing');
@@ -481,7 +489,7 @@ test.describe('M3 화면(2판)', () => {
       await expect(h.getByTestId('upload-fail')).toHaveAttribute('data-kind', 'sendFailed', { timeout: 30_000 });
       await expect(h.getByTestId('tx-progress')).toHaveAttribute('data-stage', 'failed');
       // 화면은 잠기지 않음: 메뉴가 그대로 눌림
-      await expect(h.getByTestId('holder-nav-uploads')).toBeEnabled();
+      await expect(h.getByTestId('menu-holder-uploads')).toBeEnabled();
       await h.getByTestId('upload-resend').click();
       await expect(h.getByTestId('upload-result')).toBeVisible({ timeout: 60_000 });
       const stages = await stagesSeen(h);
@@ -504,7 +512,7 @@ test.describe('M3 화면(2판)', () => {
     await h.getByTestId('upload-bundle-save').click();
     await dl2;
     await h.getByTestId('sign-button').click();
-    await h.getByTestId('holder-nav-uploads').click();
+    await h.getByTestId('menu-holder-uploads').click();
     await expect(h).toHaveURL(/\/holder\/uploads$/);
     await expect(async () => {
       await h.reload();

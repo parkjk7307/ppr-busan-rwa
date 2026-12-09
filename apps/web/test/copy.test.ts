@@ -26,7 +26,7 @@ function stripComments(src: string): string {
 
 const all = leaves(COPY);
 /** 디자인 다시 짜기(D 단계)에서 해요체·새 말로 다시 쓴 묶음. 화면 작업마다 더함(계획 S2) */
-const REFRESHED = ['common', 'menu', 'status', 'tx', 'errors', 'ui', 'scr01', 'scr02', 'scr03', 'verify', 'scr09', 'scr05', 'scr04', 'scr07', 'scr06', 'scr08', 'handoff', 'help', 'account', 'market', 'sourcing', 'holder', 'receive', 'check', 'inbox'] as const;
+const REFRESHED = ['common', 'menu', 'status', 'tx', 'errors', 'ui', 'scr01', 'scr02', 'scr03', 'verify', 'scr09', 'scr05', 'scr04', 'scr07', 'scr06', 'scr08', 'handoff', 'help', 'account', 'market', 'sourcing', 'holder', 'receive', 'check', 'inbox', 'demo'] as const;
 const refreshed = leaves(Object.fromEntries(REFRESHED.map((k) => [k, COPY[k]])));
 const outsideHelp = leaves(Object.fromEntries(Object.entries(COPY).filter(([k]) => k !== 'help')));
 
@@ -315,7 +315,7 @@ describe('화면의 말(설계서 6.1절, 계획의 공통 규칙)', () => {
   });
 
   it('시험과 화면이 쓰는 열쇠가 있다', () => {
-    expect(Object.keys(COPY.menu).sort()).toEqual(['kycReview', 'scr01', 'scr04', 'scr05', 'scr06', 'scr07', 'scr08', 'sourcing']);
+    expect(Object.keys(COPY.menu).sort()).toEqual(['compare', 'holderUploads', 'kycReview', 'scr01', 'scr04', 'scr05', 'scr06', 'scr07', 'scr08', 'sourcing', 'verify']);
     expect(Object.keys(COPY.scr05.fields)).toEqual(['asset', 'version', 'period', 'correction', 'docHash', 'reason']);
     for (const k of ['recorded', 'missing', 'outOfRule', 'valid', 'corrected', 'revokedHolder', 'leakDispute'] as const) {
       expect(COPY.status[k]).toBeTruthy();

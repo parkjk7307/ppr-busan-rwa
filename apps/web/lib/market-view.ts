@@ -8,6 +8,7 @@
 import { requiredDocs } from '@ppr/core';
 import type { JudgeResultV2 } from '@ppr/judge';
 import { COPY, t } from './copy';
+import { docSourceCounts } from './doc-source';
 import { periodDays, shortAddr } from './format';
 import type { Account } from './session';
 
@@ -87,6 +88,10 @@ export type MarketCard = {
   uploadedRequired: number[];
   actions: CardAction[];
   mine: boolean;
+  /** 기록을 서류 출처로 나눈 건수(live-demo D-LIVE-6, 문서 종류 기준) */
+  sourceCounts: { issued: number; self: number };
+  /** 기록마다 문서 종류와 올린 때(판단 재료 세 줄, live-demo D-LIVE-7) */
+  docTimes: { docType: number; at: number }[];
 };
 
 /** 승인된 증권사만 연락·저장·비교(설계서 6.2) */
@@ -124,6 +129,8 @@ export function toCard(r: JudgeResultV2, meta: AssetMeta, me: Account | null): M
     uploadedRequired,
     actions: actionsFor(me),
     mine: !!me && me.role === 'holder' && me.signer !== null && me.signer === r.holder,
+    sourceCounts: docSourceCounts(r.records),
+    docTimes: r.records.map((x) => ({ docType: x.docType, at: x.createdAt })),
   };
 }
 

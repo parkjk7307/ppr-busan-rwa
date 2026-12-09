@@ -9,7 +9,7 @@ describe('폰 아래 탭(phoneTabs)', () => {
   it('로그인 안 함: 둘러보기·공개 대조. 승인된 증권사: 둘러보기·비교함·내 소싱', () => {
     expect(phoneTabs(null, ['/'])?.map((x) => x.href)).toEqual(['/', '/verify']);
     expect(phoneTabs({ role: 'firm', kyc: 'pending' }, ['/'])?.map((x) => x.href)).toEqual(['/', '/verify']);
-    expect(phoneTabs({ role: 'firm', kyc: 'approved' }, ['/', '/sourcing'])?.map((x) => x.href)).toEqual(['/', '/compare', '/sourcing']);
+    expect(phoneTabs({ role: 'firm', kyc: 'approved' }, ['/', '/compare', '/sourcing'])?.map((x) => x.href)).toEqual(['/', '/compare', '/sourcing']);
   });
   it('승인된 보유자: 둘러보기·내 자산·올린 문서(설계서 6.3 "보유자는 둘러보기 / 내 자산 / 올린 문서", 2판 M3)', () => {
     expect(phoneTabs({ role: 'holder', kyc: 'approved' }, ['/', '/holder/assets', '/holder/upload', '/holder/requests'])?.map((x) => [x.href, x.key]))

@@ -23,6 +23,13 @@ describe('HANDOFF_DIR(P4-17)', () => {
   });
 });
 
+describe('RELAY_HOST(라이브 배포)', () => {
+  it('없으면 127.0.0.1(내 컴퓨터만), 있으면 그 값(컨테이너에서 0.0.0.0)', () => {
+    expect(loadConfig({}).host).toBe('127.0.0.1');
+    expect(loadConfig({ RELAY_HOST: '0.0.0.0' }).host).toBe('0.0.0.0');
+  });
+});
+
 describe('redactText', () => {
   it('글 안의 접속 주소는 프로토콜과 호스트만 남기고(경로·물음표 뒤를 지움) 나머지 글은 그대로', () => {
     const s = redactText('시작 실패: fetch failed (https://rpc.example.com/v2/PATHKEY?api-key=SECRET123) 그리고 wss://x.example:8900/?token=T0K');

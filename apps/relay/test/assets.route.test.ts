@@ -35,6 +35,7 @@ async function fakeChain(extra: Acct[]) {
     ...extra,
   ];
   const calls: { method: string; target: string }[] = [];
+  const sick = { gpaEmpty: 0 };
   const wire = (a: Acct) => ({ lamports: 1n, owner: a.owner, executable: false, space: BigInt(a.data.length), rentEpoch: 0n, data: [Buffer.from(a.data).toString('base64'), 'base64'] as const });
   type F = { dataSize?: bigint; memcmp?: { offset: bigint; bytes: string } };
   const rpc = {
@@ -45,25 +46,28 @@ async function fakeChain(extra: Acct[]) {
         return { context: { slot: 0n }, value: a ? wire(a) : null };
       },
     }),
-    getProgramAccounts: (program: Address, cfg: { filters: F[] }) => ({
+    getProgramAccounts: (program: Address, cfg: { filters?: F[]; withContext?: boolean }) => ({
       send: async () => {
         calls.push({ method: 'getProgramAccounts', target: program });
-        return all.filter((a) => a.owner === program && cfg.filters.every((f) => {
+        // RPC 제공자가 걸러 읽기에 빈 목록을 돌려주는 때를 흉내(sick.gpaEmpty번 동안)
+        if (sick.gpaEmpty > 0) { sick.gpaEmpty--; return []; }
+        const value = all.filter((a) => a.owner === program && (cfg.filters ?? []).every((f) => {
           if (f.dataSize !== undefined) return BigInt(a.data.length) === f.dataSize;
           const want = new Uint8Array(getBase58Encoder().encode(f.memcmp!.bytes));
           return want.every((v, i) => a.data[Number(f.memcmp!.offset) + i] === v);
         })).map((a) => ({ pubkey: a.address, account: wire(a) }));
+        return cfg.withContext ? { context: { slot: 0n }, value } : value;
       },
     }),
     getBlockTime: () => ({ send: async () => null }),
   };
-  return { rpc, calls };
+  return { rpc, calls, sick };
 }
 
-function serverOn(rpc: unknown, opts: { now: { t: number }; assetsRatePerMin?: number; logs?: string[] }) {
+function serverOn(rpc: unknown, opts: { now: { t: number }; assetsRatePerMin?: number; logs?: string[]; readSnapshot?: boolean }) {
   return buildServer({
     db: openDb(':memory:'), rpc: rpc as never, feePayer: null, addresses: null, clock: { now: () => opts.now.t }, siteOrigin: 'http://localhost',
-    assetsRatePerMin: opts.assetsRatePerMin, log: (m) => opts.logs?.push(m),
+    assetsRatePerMin: opts.assetsRatePerMin, log: (m) => opts.logs?.push(m), readSnapshot: opts.readSnapshot,
   });
 }
 
@@ -148,6 +152,64 @@ describe('목록에서 자산 하나가 실패해도(P2 코드 리뷰 9)', () =>
   });
 });
 
+describe('걸러 읽기가 빈 목록으로 돌아올 때(라이브 데모, D-LIVE-34: RPC 제공자가 가끔 빈 답을 줌)', () => {
+  const list = (app: ReturnType<typeof serverOn>, url = '/api/assets') => app.inject({ method: 'GET', url });
+  const assets = (res: { json(): unknown }) => (res.json() as { asset: string }[]).map((r) => r.asset);
+
+  it('빈 답은 한 번 더 읽어 봄: 두 번째에 제대로 오면 그대로 답함', async () => {
+    const a = addr(51), b = addr(52);
+    const { rpc, calls, sick } = await fakeChain([assetAcct(a, 1, 1000n), assetAcct(b, 2, 2000n)]);
+    const app = serverOn(rpc, { now: { t: 1000 }, logs: [] });
+    sick.gpaEmpty = 1;
+    const res = await list(app);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(assets(res)).toEqual([a, b]);
+    // 목록 읽기 두 번(빈 답 + 다시) 뒤에 자산마다 판정이 읽음
+    expect(calls.filter((c) => c.method === 'getProgramAccounts').length).toBeGreaterThan(2);
+    expect(sick.gpaEmpty).toBe(0);
+  });
+
+  it('앞서 본 자산은 잊지 않음: 그 뒤로 빈 답만 와도 같은 목록으로 답하고 서버 기록에 남김', async () => {
+    const a = addr(51), b = addr(52);
+    const { rpc, sick } = await fakeChain([assetAcct(a, 1, 1000n), assetAcct(b, 2, 2000n)]);
+    const now = { t: 1000 };
+    const logs: string[] = [];
+    const app = serverOn(rpc, { now, logs });
+    expect(assets(await list(app))).toEqual([a, b]);
+    now.t = 1020; // 임시 저장(10초)이 지난 뒤
+    sick.gpaEmpty = 99;
+    const res = await list(app);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(assets(res)).toEqual([a, b]);
+    expect(logs.some((l) => l.includes('[assets]') && l.includes('0') && l.includes('2'))).toBe(true);
+  });
+
+  it('처음부터 빈 답만 오면(본 적이 없음) 빈 목록', async () => {
+    const { rpc, sick } = await fakeChain([assetAcct(addr(51), 1, 1000n)]);
+    const app = serverOn(rpc, { now: { t: 1000 }, logs: [] });
+    sick.gpaEmpty = 99;
+    const res = await list(app);
+    expect(res.statusCode).toBe(200);
+    expect(assets(res)).toEqual([]);
+  });
+
+  it('자산 종류로 거른 목록도 따로 기억함. 식별값으로 찾는 물음은 기억하지 않음(한 번 더 읽기만)', async () => {
+    const a = addr(51);
+    const { rpc, sick, calls } = await fakeChain([assetAcct(a, 1, 1000n)]);
+    const now = { t: 1000 };
+    const app = serverOn(rpc, { now, logs: [] });
+    expect(assets(await list(app, '/api/assets?type=1'))).toEqual([a]);
+    const idHash = '01'.repeat(32);
+    expect(assets(await list(app, `/api/assets?idHash=${idHash}`))).toEqual([a]);
+    now.t = 1020;
+    sick.gpaEmpty = 99;
+    expect(assets(await list(app, '/api/assets?type=1'))).toEqual([a]);
+    calls.length = 0;
+    expect(assets(await list(app, `/api/assets?idHash=${idHash}`))).toEqual([]);
+    expect(calls.filter((c) => c.method === 'getProgramAccounts')).toHaveLength(2);
+  });
+});
+
 describe('2판 판정 결과(Task C3)', () => {
   it('API-03 = toCanonicalJson(JudgeResultV2), API-02 = 자산마다 그 결과의 배열(등록 시각 오래된 순, 소개 합침)', async () => {
     const a = addr(61), b = addr(62);
@@ -165,3 +227,27 @@ describe('2판 판정 결과(Task C3)', () => {
     expect(Object.keys(list[0]!)).toEqual(Object.keys(r));
   });
 });
+
+describe('통째로 읽어 두는 읽기를 켰을 때(PPR_READ_SNAPSHOT=1, D-LIVE-35)', () => {
+  it('목록과 상세의 답은 켜지 않았을 때와 같고, 걸러 읽기 횟수는 자산 수와 무관하게 적음', async () => {
+    const accts = [assetAcct(addr(61), 4, 1500n), assetAcct(addr(62), 3, 2000n), assetAcct(addr(63), 5, 2500n), assetAcct(addr(64), 6, 3000n)];
+    const plain = await fakeChain(accts);
+    const snap = await fakeChain(accts);
+    const a = serverOn(plain.rpc, { now: { t: 1000 } });
+    const b = serverOn(snap.rpc, { now: { t: 1000 }, readSnapshot: true });
+    const strip = (body: string) => JSON.stringify((JSON.parse(body) as Record<string, unknown>[]).map(({ slot: _s, ...r }) => r));
+    const la = await a.inject({ method: 'GET', url: '/api/assets' });
+    const lb = await b.inject({ method: 'GET', url: '/api/assets' });
+    expect(lb.statusCode, lb.body).toBe(200);
+    expect(strip(lb.body)).toBe(strip(la.body));
+    expect((lb.json() as unknown[]).length).toBe(4);
+    const gpa = (c: { method: string }[]) => c.filter((x) => x.method === 'getProgramAccounts').length;
+    // 켜지 않으면 자산마다 걸러 읽기 넷(+ 목록 하나), 켜면 등록부 전체 한 번 + 기록 한 번
+    expect(gpa(plain.calls)).toBeGreaterThanOrEqual(1 + 4 * 4);
+    expect(gpa(snap.calls)).toBeLessThanOrEqual(2);
+    const one = await b.inject({ method: 'GET', url: `/api/assets/${addr(61)}` });
+    expect(one.statusCode).toBe(200);
+    expect((await b.inject({ method: 'GET', url: `/api/assets/${addr(42)}` })).statusCode).toBe(404);
+  });
+});
+

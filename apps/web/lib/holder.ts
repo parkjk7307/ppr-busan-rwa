@@ -14,8 +14,10 @@ import { listMyAssets, webRpc, type ListRpc } from './chain';
 import { COPY, t } from './copy';
 import { WEB_CONFIG, type WebAddresses } from './config';
 import { explorerUrl, periodDays, shortAddr } from './format';
-import { agoText, categoryLabel, docLabel } from './market-view';
+import { agoText, categoryLabel, docLabel, monthStrip, type MonthStrip } from './market-view';
 import { periodLabel } from './upload-view';
+import { lineStrip, type LineStrip } from './line-strip';
+import type { ContactRequestRow } from './api';
 
 const READ_CONCURRENCY = 4;
 
@@ -42,6 +44,12 @@ export type HolderAssetView = {
   daysText: string; metaText: string; reqTotal: number; reqDone: number; required: ReqRow[]; missing: ReqRow[];
   /** 올린 적 있는 문서(필수 밖 포함). 문서 고르기의 "올라옴 · 최근" */
   lastByDoc: Map<number, number>;
+  /** 달마다 올린 기록(노선 위의 역, D-LIVE-24). 둘러보기 줄과 같은 계산 */
+  strip: MonthStrip;
+  /** 소개 칸의 지역(없으면 null) */
+  region: string | null;
+  /** 늘 열두 달(지금 달까지). 공개 장부 기록만(내 자산에는 모의 이력을 겹치지 않음, D-LIVE-28) */
+  line: LineStrip;
 };
 
 export function toHolderAssetView(h: HolderAsset): HolderAssetView {
@@ -61,11 +69,30 @@ export function toHolderAssetView(h: HolderAsset): HolderAssetView {
   const metaText = lastAt === null
     ? t(COPY.holder.assetMetaNone, { days: daysText })
     : t(COPY.holder.assetMeta, { days: daysText, count: r.records.length, ago: agoText(lastAt, r.computedAt) });
+  const strip = monthStrip(r.records.map((x) => x.createdAt), r.registeredAt, r.computedAt);
   return {
     asset: r.asset, code: shortAddr(r.asset), category: r.assetType, categoryLabel: categoryLabel(r.assetType), name: h.name,
     daysText, metaText, reqTotal: required.length, reqDone: required.filter((x) => x.has).length, required, missing: required.filter((x) => !x.has),
     lastByDoc,
+    strip,
+    region: h.meta?.region ?? null,
+    line: lineStrip({ strip, docTimes: r.records.map((x) => ({ docType: x.docType, at: x.createdAt })), now: r.computedAt }, null),
   };
+}
+
+/**
+ * 내 자산 위의 "받은 연락 요청" 띠(와이어플로우 "고객사 가", D-LIVE-28). 답을 기다리는 요청만 셈.
+ * 한 줄은 가장 최근 요청: 회사 이름과 자산 이름을 알면 함께, 모르면 이름 없이
+ */
+export function requestBanner(
+  rows: readonly Pick<ContactRequestRow, 'asset' | 'status' | 'createdAt' | 'requesterCompany'>[], nameOf: (asset: string) => string | null,
+): { count: number; title: string; line: string } | null {
+  const pending = rows.filter((r) => r.status === 'pending').sort((a, b) => b.createdAt - a.createdAt);
+  if (pending.length === 0) return null;
+  const top = pending[0]!;
+  const asset = nameOf(top.asset);
+  const line = top.requesterCompany && asset ? t(COPY.holder.reqBannerLine, { company: top.requesterCompany, asset }) : COPY.holder.reqBannerLineBare;
+  return { count: pending.length, title: t(COPY.holder.reqBannerTitle, { count: pending.length }), line };
 }
 
 export type UploadRow = {

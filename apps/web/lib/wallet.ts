@@ -15,7 +15,7 @@ import {
 import { getWallets } from '@wallet-standard/app';
 import { readConfigV2Admin, readIssuerV2, type ReadRpc } from './chain';
 import { testWalletEnabled, WEB_CONFIG, type WebAddresses } from './config';
-import type { COPY } from './copy';
+import { COPY } from './copy';
 
 export { testWalletEnabled };
 
@@ -152,15 +152,21 @@ export function menuFor(roles: Roles | null): MenuEntry[] {
 }
 
 const KYC_REVIEW: MenuEntry = { href: '/admin/kyc', key: 'kycReview' };
+const VERIFY: MenuEntry = { href: '/verify', key: 'verify' };
+/** 와이어플로우의 위쪽 메뉴(D-LIVE-26): 증권사에 비교함, 고객사에 올린 문서를 더함(고객사 화면의 왼쪽 메뉴를 대신함) */
+const COMPARE: MenuEntry = { href: '/compare', key: 'compare' };
+const HOLDER_ACCOUNT: MenuEntry[] = [HOLDER[0]!, HOLDER[1]!, { href: '/holder/uploads', key: 'holderUploads' }, HOLDER[2]!];
 
 /**
  * 이메일 계정의 역할별 메뉴(설계서 6.2, ADR-0005). 로그인 안 함·승인 전은 자산 찾기만.
  * 증권사 = 내 소싱(보낸 연락 요청은 그 안의 연락 중), 보유자 = 내 자산·기록 남기기·받은 연락 요청, 운영자 = 가입 검토·보유자 관리
  */
 export function menuForAccount(a: { role: 'firm' | 'holder' | 'operator' | null; kyc: 'none' | 'pending' | 'approved' } | null): MenuEntry[] {
-  if (!a || a.kyc !== 'approved') return [SEARCH];
-  if (a.role === 'firm') return [SEARCH, SOURCING];
-  if (a.role === 'holder') return [SEARCH, ...HOLDER];
+  // 로그인 안 함: 공개 대조도 위쪽 메뉴에(와이어플로우 "들어오기 공개 대조", D-LIVE-30. 폰 아래 탭에는 이미 있음)
+  if (!a) return [SEARCH, VERIFY];
+  if (a.kyc !== 'approved') return [SEARCH];
+  if (a.role === 'firm') return [SEARCH, COMPARE, SOURCING];
+  if (a.role === 'holder') return [SEARCH, ...HOLDER_ACCOUNT];
   if (a.role === 'operator') return [KYC_REVIEW, ADMIN];
   return [SEARCH];
 }
@@ -174,4 +180,13 @@ export function mergeMenus(...lists: MenuEntry[][]): MenuEntry[] {
 /** 메뉴의 이름표(P3-15): `/` → menu-search, `/holder/upload` → menu-holder-upload */
 export function menuTestId(m: MenuEntry): string {
   return m.href === '/' ? 'menu-search' : `menu-${m.href.slice(1).split('/').join('-')}`;
+}
+
+/**
+ * 위쪽 틀의 역할 표시(live-demo, DECISIONS D-LIVE-28): 승인된 계정이 어느 쪽 화면을 보고 있는지 글자로 알림.
+ * 위쪽 틀의 바탕도 역할마다 다르지만(styles/screens/line-theme.css), 색만으로 가르지 않게 글자를 늘 함께 둠
+ */
+export function roleTag(a: { role: 'firm' | 'holder' | 'operator' | null; kyc: 'none' | 'pending' | 'approved' } | null): { role: 'firm' | 'holder' | 'operator'; label: string } | null {
+  if (!a || a.kyc !== 'approved' || a.role === null) return null;
+  return { role: a.role, label: COPY.account.roleTag[a.role] };
 }

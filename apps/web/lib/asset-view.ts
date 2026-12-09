@@ -13,6 +13,7 @@
 import { formatKst, requiredDocs } from '@ppr/core';
 import type { JudgeResultV2 } from '@ppr/judge';
 import { COPY, t } from './copy';
+import { docSource, type DocSource } from './doc-source';
 import { WEB_CONFIG } from './config';
 import { explorerUrl, shortAddr } from './format';
 import type { Account } from './session';
@@ -39,6 +40,8 @@ export type RequiredRow = { docType: number; label: string; has: boolean; lastAt
 export type DocRow = { docType: number; label: string; count: number; lastAt: number; strip: MonthStrip | null; dates: number[] };
 export type RecordRow = {
   address: string; short: string; docType: number; label: string; seq: number; createdAt: number;
+  /** 서류 출처(live-demo D-LIVE-6, 문서 종류 기준) */
+  source: DocSource;
   docHash: string; shortHash: string; explorer: string; notes: string[];
 };
 export type LookItem = { q: string; fact: string };
@@ -57,6 +60,8 @@ export type AssetDetailView = {
   extraDocs: { docType: number; label: string }[];
   docRows: DocRow[];
   records: RecordRow[];
+  /** 이 자산에 아직 없는 필수 문서(requiredDocs 차례, live-demo D-LIVE-10) */
+  missing: RequiredRow[];
   notices: Notice[];
   checklist: LookItem[];
   /** 달력 거르기 칸: 올린 적 있는 문서 종류(필수 차례 다음 그 밖) */
@@ -119,7 +124,7 @@ export function toAssetDetail(
   const records: RecordRow[] = [...r.records]
     .sort((a, b) => (b.createdAt - a.createdAt) || (a.address < b.address ? -1 : 1))
     .map((x) => ({
-      address: x.address, short: shortAddr(x.address), docType: x.docType, label: docLabel(x.docType), seq: x.seq, createdAt: x.createdAt,
+      address: x.address, short: shortAddr(x.address), docType: x.docType, label: docLabel(x.docType), seq: x.seq, createdAt: x.createdAt, source: docSource(x.docType),
       docHash: x.docHash, shortHash: shortAddr(x.docHash), explorer: explorerUrl('address', x.address, env.cluster, env.rpcUrl),
       notes: [...x.flags.map((f) => FLAG_NOTE[f]), ...(x.corrected ? [COPY.market.correctedNote] : [])],
     }));
@@ -150,6 +155,7 @@ export function toAssetDetail(
     extraDocs: others.map((docType) => ({ docType, label: docLabel(docType) })),
     docRows,
     records,
+    missing: required.filter((x) => !x.has),
     notices,
     checklist: lookList(docRows, required, r.records),
     calendarDocTypes: order,
@@ -224,3 +230,6 @@ export function calendarDayText(d: CalendarDay): { label: string; selected: stri
     selected: t(COPY.market.calDay, { date: d.date, dow: dowText(d.dow), text: d.count ? t(COPY.market.calSel, { count: d.count, docs }) : COPY.market.calNone }),
   };
 }
+
+/** 고객사 올리기 화면의 자산·문서 자리(내 자산 화면의 "올리기"와 같은 주소, live-demo D-LIVE-10) */
+export const uploadHref = (asset: string, docType: number): string => `/holder/upload?asset=${encodeURIComponent(asset)}&doc=${docType}`;

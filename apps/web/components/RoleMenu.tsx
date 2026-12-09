@@ -16,7 +16,8 @@ export function RoleMenu() {
   const pathname = usePathname();
   const { account } = useAccount();
   // 이메일 계정의 역할 메뉴(ADR-0005)가 먼저, 지갑으로 로그인했다면 그 역할 메뉴를 더함(같은 길은 한 번만)
-  const items = account ? mergeMenus(menuForAccount(account), wallet ? menuFor(roles) : []) : menuFor(wallet ? roles : null);
+  // 로그인도 지갑도 없으면 로그인 안 한 사람의 메뉴(둘러보기 + 공개 대조, D-LIVE-30)
+  const items = account ? mergeMenus(menuForAccount(account), wallet ? menuFor(roles) : []) : wallet ? menuFor(roles) : menuForAccount(null);
   const nav = useRef<HTMLElement | null>(null);
   const [more, setMore] = useState(false);
   const keys = items.map((m) => m.href).join(' ');

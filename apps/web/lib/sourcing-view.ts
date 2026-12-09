@@ -20,11 +20,17 @@ export type NotificationItem = { asset: string; docType: number; at: number; rea
 
 type Base = {
   asset: string; short: string; name: string; type: string; company: string;
+  /** 자산 종류 번호(노선 색 표시, D-LIVE-24). 둘러보기에 없는 자산이면 null */
+  category: number | null;
   hasNew: boolean; newDocs: number; newText: string; lastText: string; watching: boolean; alertText: string;
 };
 export type SavedView = Base;
+/** 연락의 한 역: 지났으면 done과 그때의 글, 아니면 기다리는 말(없으면 빈 글) */
+export type ContactStep = { key: 'sent' | 'accepted' | 'bundle'; label: string; done: boolean; text: string };
 export type ContactView = Base & {
   state: 'sent' | 'accepted' | 'bundle'; statusText: string; timeline: string; contactText: string | null; requestId: number | null;
+  /** 보냈어요 → 받아 줬어요 → 꾸러미 받았어요(D-LIVE-24). 글을 이으면 timeline과 같음 */
+  steps: ContactStep[];
 };
 export type PastView = Base & { outAtText: string; memo: string };
 export type SourcingView = {
@@ -56,6 +62,7 @@ function base(raw: SourcingRowData, card: MarketCard | undefined, recs?: { creat
     short: card?.short ?? shortAddr(r.asset),
     name: card?.name ?? shortAddr(r.asset),
     type: card ? categoryLabel(card.category) : '',
+    category: card ? card.category : null,
     company: card ? (card.holderName ?? COPY.market.holderUnknown) : COPY.sourcing.unknownAsset,
     hasNew: r.newDocs > 0,
     newDocs: r.newDocs,
@@ -72,15 +79,18 @@ function latestRequest(requests: ContactRequestRow[], asset: string): ContactReq
   return mine.length === 0 ? null : mine.reduce((a, b) => (b.id > a.id ? b : a));
 }
 
-function timeline(state: 'sent' | 'accepted' | 'bundle', q: ContactRequestRow | null): string {
-  if (!q) return '';
-  const parts = [t(COPY.sourcing.tlSent, { time: formatKst(q.createdAt) })];
-  if (state === 'sent') parts.push(COPY.sourcing.tlWaiting);
-  else {
-    parts.push(t(COPY.sourcing.tlAccepted, { time: formatKst(q.decidedAt ?? q.createdAt) }));
-    parts.push(state === 'bundle' && q.handoff ? t(COPY.sourcing.tlBundle, { time: formatKst(q.handoff.uploadedAt) }) : COPY.sourcing.tlBundlePending);
-  }
-  return parts.join(' · ');
+/** 세 역(보냈어요 → 받아 줬어요 → 꾸러미 받았어요). 요청 줄을 못 찾으면 글 없이 상태만 */
+function contactSteps(state: 'sent' | 'accepted' | 'bundle', q: ContactRequestRow | null): ContactStep[] {
+  const S = COPY.sourcing;
+  const accepted = state !== 'sent';
+  const arrived = state === 'bundle' && !!q?.handoff;
+  return [
+    { key: 'sent', label: S.contactStatus.sent, done: true, text: q ? t(S.tlSent, { time: formatKst(q.createdAt) }) : '' },
+    { key: 'accepted', label: S.contactStatus.accepted, done: accepted,
+      text: !q ? '' : accepted ? t(S.tlAccepted, { time: formatKst(q.decidedAt ?? q.createdAt) }) : S.tlWaiting },
+    { key: 'bundle', label: S.contactStatus.bundle, done: arrived || (state === 'bundle' && !q),
+      text: !q || !accepted ? '' : arrived ? t(S.tlBundle, { time: formatKst(q.handoff!.uploadedAt) }) : S.tlBundlePending },
+  ];
 }
 
 export function toSourcingView(p: { data: SourcingData; cards: MarketCard[]; requests: ContactRequestRow[]; records?: ChainRecords }): SourcingView {
@@ -91,11 +101,13 @@ export function toSourcingView(p: { data: SourcingData; cards: MarketCard[]; req
     contacts: p.data.contacting.map((r) => {
       const state = r.contact ?? 'sent';
       const q = latestRequest(p.requests, r.asset);
+      const steps = contactSteps(state, q);
       return {
         ...base(r, card.get(r.asset), recs(r.asset)),
         state,
         statusText: COPY.sourcing.contactStatus[state],
-        timeline: timeline(state, q),
+        timeline: steps.map((x) => x.text).filter(Boolean).join(' · '),
+        steps,
         // 수락한 뒤에만 보유자의 연락 방법. 7일이 지나 지워졌으면 지워졌다는 말
         contactText: q && q.status === 'approved' ? (q.contact ?? COPY.scr08.contactDeleted) : null,
         requestId: q?.id ?? null,
@@ -116,7 +128,11 @@ export function pickText(n: number): string {
   return t(n < 2 ? COPY.sourcing.pick1 : COPY.sourcing.pickN, { count: n });
 }
 
-export type NotificationView = { key: string; asset: string; who: string; what: string; time: string; isNew: boolean; newText: string };
+export type NotificationView = {
+  key: string; asset: string; who: string; what: string; time: string; isNew: boolean; newText: string;
+  /** 줄 머리의 자산 이름과 자산 종류(모르면 기록번호 줄임, 종류 없음), 오른쪽의 월-일 시:분:초(와이어플로우, D-LIVE-30) */
+  name: string; category: number | null; shortTime: string;
+};
 
 export function notificationViews(items: NotificationItem[], cards: MarketCard[]): NotificationView[] {
   const card = new Map(cards.map((c) => [c.asset, c]));
@@ -128,6 +144,9 @@ export function notificationViews(items: NotificationItem[], cards: MarketCard[]
       who: c ? `${c.holderName ?? COPY.market.holderUnknown} · ${c.name}` : shortAddr(n.asset),
       what: t(COPY.sourcing.notifWhat, { doc: docLabel(n.docType) }),
       time: formatKst(n.at),
+      name: c ? c.name : shortAddr(n.asset),
+      category: c ? c.category : null,
+      shortTime: formatKst(n.at).slice(5),
       isNew: !n.read,
       newText: n.read ? '' : COPY.sourcing.bellNew,
     };

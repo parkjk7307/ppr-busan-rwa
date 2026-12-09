@@ -1,0 +1,19 @@
+/* 데모 안내(app/demo, 라이브 데모 live-demo 브랜치에만) */
+.demo-page { display: grid; gap: 20px; max-width: 1120px; }
+.demo-head { display: grid; gap: 8px; }
+.demo-lead { max-width: 72ch; color: var(--ink-2); font-size: var(--t-sub); }
+.demo-h2 { margin-top: 12px; font-size: 20px; font-weight: 700; }
+.demo-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.demo-card { display: grid; align-content: start; gap: 10px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.demo-card h3 { font-size: 17px; font-weight: 700; }
+.demo-steps { display: grid; gap: 6px; padding-left: 20px; color: var(--ink-2); font-size: var(--t-sub); word-break: keep-all; overflow-wrap: anywhere; }
+.demo-links { font-size: var(--t-sub); font-weight: 600; }
+.demo-links a { text-decoration: underline; text-underline-offset: 3px; }
+.demo-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.demo-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: var(--t-sub); }
+.demo-table th, .demo-table td { padding: 12px 16px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; word-break: keep-all; }
+.demo-table thead th { border-top: 0; color: var(--ink-2); font-weight: 600; }
+.demo-table tbody th { width: 140px; font-weight: 700; }
+.demo-table td:last-child { font-weight: 600; }
+.demo-notes { display: grid; gap: 6px; padding-left: 20px; color: var(--ink-2); font-size: var(--t-sub); overflow-wrap: anywhere; }
+.mock-banner .mock-link { margin-left: 4px; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }

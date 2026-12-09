@@ -124,9 +124,34 @@ export async function readIssuerV2(rpc: ReadRpc, a: WebAddresses, signer: Addres
   return { nameHash: new Uint8Array(d.nameHash), revokedAt: d.revokedAt };
 }
 
-/** 보유자 하나의 체인 이름 지문(IssuerV2.name_hash = sha256(소금 ‖ 이름)). 등록된 보유자가 아니면 null */
-export async function readIssuerV2NameHash(rpc: ReadRpc, a: WebAddresses, signer: Address): Promise<Uint8Array | null> {
-  return (await readIssuerV2(rpc, a, signer))?.nameHash ?? null;
+/** getMultipleAccounts의 최소 모양(여러 계정을 한 번에) */
+export type MultiReadRpc = {
+  getMultipleAccounts(addresses: Address[], cfg: { commitment: 'confirmed'; encoding: 'base64' }): {
+    send(): Promise<{ value: readonly ({ owner: string; data: readonly [string, string] } | null)[] }>;
+  };
+};
+
+/** 한 번에 묻는 계정 수(getMultipleAccounts의 한계) */
+const MULTI_CHUNK = 100;
+
+/**
+ * 보유자 여럿의 체인 이름 지문(IssuerV2.name_hash = sha256(소금 ‖ 이름))을 한 번에(백 곳씩). readIssuerV2와 같은 확인(등록부 소유, 크기, 구분값)을 하고 아니면 null.
+ * 둘러보기가 보유자마다 따로 물으면 공개 개발망의 요청 제한(한 명령 10초에 40번)을 넘어 화면이 늦게 뜸(D-LIVE-36)
+ */
+export async function readIssuerV2NameHashes(rpc: MultiReadRpc, a: WebAddresses, signers: Address[]): Promise<Map<string, Uint8Array | null>> {
+  const out = new Map<string, Uint8Array | null>();
+  for (let i = 0; i < signers.length; i += MULTI_CHUNK) {
+    const chunk = signers.slice(i, i + MULTI_CHUNK);
+    const pdas = await Promise.all(chunk.map((s) => issuer2Pda(s, a.program)));
+    const { value } = await rpc.getMultipleAccounts(pdas, { commitment: COMMITMENT, encoding: 'base64' }).send();
+    for (const [j, signer] of chunk.entries()) {
+      const v = value[j];
+      const bytes = v ? new Uint8Array(getBase64Encoder().encode(v.data[0])) : null;
+      const ok = !!v && !!bytes && v.owner === a.program && bytes.length === ISSUER_V2_SIZE && startsWith(bytes, ISSUER_V2_DISCRIMINATOR);
+      out.set(signer, ok ? new Uint8Array(getIssuerV2Decoder().decode(bytes!).nameHash) : null);
+    }
+  }
+  return out;
 }
 
 export type MyAsset = { address: Address; assetType: number; idHash: string; registeredAt: number };

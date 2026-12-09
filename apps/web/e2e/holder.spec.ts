@@ -118,7 +118,8 @@ test.describe.serial('M1 보유자', () => {
     // 내 자산: 보험증권 칸이 올라옴, 7개 중 1개
     await page.goto('/holder/assets');
     await expect(card.getByTestId('holder-req-line')).toContainText('7개 중 1개');
-    await expect(card.locator(`[data-testid="holder-req"][data-doc="${INSURANCE}"]`)).toHaveAttribute('data-has', 'true');
+    // 와이어플로우(D-LIVE-28): 카드에는 아직 없는 필수 문서만 보임. 올린 문서의 칸은 없어짐
+    await expect(card.locator(`[data-testid="holder-req"][data-doc="${INSURANCE}"]`)).toHaveCount(0);
     // 파일은 서버로 가지 않음
     expect(bodies.some((b) => b.includes(content))).toBe(false);
   });
@@ -132,7 +133,7 @@ test.describe.serial('M1 보유자', () => {
     await expect(fail).toHaveAttribute('data-kind', 'cancelled');
     await expect(page.getByTestId('tx-progress')).toHaveAttribute('data-stage', 'failed');
     // 화면은 잠기지 않음: 메뉴가 그대로 눌림
-    await expect(page.getByTestId('holder-nav-uploads')).toBeEnabled();
+    await expect(page.getByTestId('menu-holder-uploads')).toBeEnabled();
     await page.getByTestId('upload-resign').click();
     await expect(page.getByTestId('upload-result')).toBeVisible({ timeout: 60_000 });
   });

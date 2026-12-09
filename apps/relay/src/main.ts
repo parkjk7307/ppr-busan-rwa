@@ -47,15 +47,16 @@ async function main() {
     handoffDir: cfg.handoffDir,
     // 이메일 로그인(ADR-0005): 시연 모드(PPR_DEMO=1)와 시험 모드는 코드를 화면에 보임. 운영자 이메일은 PPR_OPERATOR_EMAILS
     demoMode: process.env.PPR_DEMO === '1', operatorEmails: operatorEmailsFromEnv(process.env),
+    readSnapshot: process.env.PPR_READ_SNAPSHOT === '1',
     loginRatePerMin: loginRatePerMinFromEnv(process.env), fixedLoginCode: fixedLoginCodeFromEnv(process.env),
     // B3 보유자 한도: 시험 모드에서만 PPR_TEST_HOLDER_DAY_LAMPORTS·PPR_TEST_HOLDER_MONTH_LAMPORTS로 바꿈(2판 M1)
     holderLimits: holderLimitsFromEnv(process.env),
   });
-  await app.listen({ port: cfg.port, host: '127.0.0.1' });
+  await app.listen({ port: cfg.port, host: cfg.host });
   // 7일 지난 전달함과 연락 방법 지우기: 켤 때 한 번, 그 뒤 한 시간마다(14.2절 ① → ②)
   startCleanupTimer(db, clock, (m) => console.log(m), undefined, cfg.handoffDir);
   if (testMode) console.log(`[relay] 시험 모드(PPR_TEST=1): 서버 시계 ${clock.now() - Math.floor(Date.now() / 1000)}초 앞, POST /api/test/cleanup 열림`);
-  console.log(`중계 서버 시작: http://127.0.0.1:${cfg.port} (체인 ${redactUrl(cfg.rpcUrl)}, 서버 지갑 ${feePayer.address}, 프로그램 ${addresses.program}, 허용 출처 ${cfg.siteOrigins.join(', ')})`);
+  console.log(`중계 서버 시작: http://${cfg.host}:${cfg.port} (체인 ${redactUrl(cfg.rpcUrl)}, 서버 지갑 ${feePayer.address}, 프로그램 ${addresses.program}, 허용 출처 ${cfg.siteOrigins.join(', ')})`);
 }
 
 main().catch((e) => { console.error(redactText(`[relay] 시작 실패: ${(e as Error)?.message ?? String(e)}`)); process.exit(1); });

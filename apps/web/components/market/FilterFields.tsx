@@ -3,17 +3,20 @@
 // 지역(여럿, 옆의 수). 옆의 수 = 다른 거르기는 그대로 두고 그 칸을 켰을 때 남을 곳(passes의 skip). groups로 보일 묶음을 고름
 import { ASSET_CATEGORY } from '@ppr/core';
 import { COPY } from '../../lib/copy';
+import { LineBadge } from './LineMark';
 import { AREA_KEYS, RECENT_KEYS, categoryLabel, passes, type AreaKey, type MarketCard, type MarketFilter, type RecentKey } from '../../lib/market-view';
 
 const RECENT_LABEL: Record<RecentKey, string> = { all: COPY.market.recent.all, 7: COPY.market.recent.d7, 30: COPY.market.recent.d30, 90: COPY.market.recent.d90 };
 type Group = 'category' | 'recent' | 'docs' | 'area';
 
-export function FilterFields({ cards, filter, onChange, groups = ['category', 'recent', 'docs', 'area'], idPrefix }: {
+export function FilterFields({ cards, filter, onChange, groups = ['category', 'recent', 'docs', 'area'], idPrefix, badges = false }: {
   cards: MarketCard[];
   filter: MarketFilter;
   onChange(f: MarketFilter): void;
   groups?: Group[];
   idPrefix: string;
+  /** 자산 종류 이름 앞에 노선 색 표시를 붙임(둘러보기 거르기 단추, D-LIVE-23) */
+  badges?: boolean;
 }) {
   const toggle = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   return (
@@ -26,6 +29,7 @@ export function FilterFields({ cards, filter, onChange, groups = ['category', 'r
             return (
               <label key={c.code} className="mk-ck">
                 <input type="checkbox" checked={filter.categories.includes(c.code)} onChange={() => onChange({ ...filter, categories: toggle(filter.categories, c.code) })} />
+                {badges && <LineBadge category={c.code} size="sm" />}
                 <span className="mk-ck-label">{categoryLabel(c.code)}</span>
                 <span className="num mk-cnt">{n}</span>
               </label>

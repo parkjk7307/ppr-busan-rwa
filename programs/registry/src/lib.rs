@@ -11,7 +11,7 @@ pub use errors::*;
 pub use instructions::*;
 pub use state::*;
 
-declare_id!("C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF");
+declare_id!("FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8");
 
 #[program]
 pub mod registry {

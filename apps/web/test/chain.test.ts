@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { getAddressDecoder, getBase58Decoder, getBase64Decoder, type Address } from '@solana/kit';
 import { getConfigEncoder } from '@ppr/registry-client/v1';
-import { listMyAssets, readChainNow, webRpc } from '../lib/chain';
-import { ASSET_V2_DISCRIMINATOR, getAssetLinkEncoder, getAssetV2Encoder } from '@ppr/registry-client';
+import { listMyAssets, readChainNow, readIssuerV2NameHashes, webRpc } from '../lib/chain';
+import { ASSET_V2_DISCRIMINATOR, getAssetLinkEncoder, getAssetV2Encoder, getIssuerV2Encoder, issuer2Pda } from '@ppr/registry-client';
 import { addr as fakeAddr, fakeAddresses, fakeRpc as fakeAcctRpc } from './fake-chain';
 import type { WebAddresses } from '../lib/config';
 
@@ -91,5 +91,61 @@ describe('listMyAssets: 내 자산(2판 M1)', () => {
       { address: fakeAddr(82), assetType: 4, idHash: '05'.repeat(32), registeredAt: 1000 },
       { address: fakeAddr(81), assetType: 4, idHash: '04'.repeat(32), registeredAt: 3000 },
     ]);
+  });
+});
+
+describe('readIssuerV2NameHashes: 보유자 여럿의 이름 지문을 한 번에(D-LIVE-36)', () => {
+  const issuerBytes = (signer: Address, fill: number, revokedAt = 0n) => new Uint8Array(getIssuerV2Encoder().encode({
+    signer, kind: 6, nameHash: new Uint8Array(32).fill(fill), registeredAt: 1n, revokedAt, revokeReason: 0, reserved: new Uint8Array(64),
+  }));
+  /** 가짜 rpc: getMultipleAccounts만. 부른 주소 묶음을 적어 둠 */
+  function multiRpc(accounts: Record<string, Acct>) {
+    const calls: string[][] = [];
+    const rpc = {
+      getMultipleAccounts: (addresses: Address[]) => ({
+        send: async () => {
+          calls.push([...addresses]);
+          return { value: addresses.map((a) => { const x = accounts[a]; return x ? { owner: x.owner, data: [b64(x.data), 'base64'] as const } : null; }) };
+        },
+      }),
+    };
+    return { rpc, calls };
+  }
+
+  it('보유자가 서른 곳이어도 체인에는 한 번만 묻고, 보유자마다 자기 지문을 돌려줌', async () => {
+    const signers = Array.from({ length: 31 }, (_, i) => addr(40 + i));
+    const accounts: Record<string, Acct> = {};
+    for (const [i, s] of signers.entries()) accounts[await issuer2Pda(s, ADDRS.program)] = { owner: ADDRS.program, data: issuerBytes(s, i + 1) };
+    const { rpc, calls } = multiRpc(accounts);
+    const got = await readIssuerV2NameHashes(rpc, ADDRS, signers);
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.length).toBe(31);
+    expect([...got.keys()]).toEqual(signers);
+    for (const [i, s] of signers.entries()) expect(got.get(s)).toEqual(new Uint8Array(32).fill(i + 1));
+  });
+
+  it('없는 계정, 등록부 소유가 아닌 계정, 크기·구분값이 다른 계정은 null', async () => {
+    const [none, foreign, short, ok] = [addr(81), addr(82), addr(83), addr(84)];
+    const accounts: Record<string, Acct> = {
+      [await issuer2Pda(foreign, ADDRS.program)]: { owner: SYSVAR, data: issuerBytes(foreign, 9) },
+      [await issuer2Pda(short, ADDRS.program)]: { owner: ADDRS.program, data: issuerBytes(short, 9).slice(0, 80) },
+      [await issuer2Pda(ok, ADDRS.program)]: { owner: ADDRS.program, data: issuerBytes(ok, 7) },
+    };
+    const got = await readIssuerV2NameHashes(multiRpc(accounts).rpc, ADDRS, [none, foreign, short, ok]);
+    expect(got.get(none)).toBeNull();
+    expect(got.get(foreign)).toBeNull();
+    expect(got.get(short)).toBeNull();
+    expect(got.get(ok)).toEqual(new Uint8Array(32).fill(7));
+  });
+
+  it('백 곳을 넘으면 백 곳씩 나눠 묻고, 보유자가 없으면 묻지 않음', async () => {
+    const signers = Array.from({ length: 130 }, (_, i) => getAddressDecoder().decode(new Uint8Array(32).fill(0).map((_, j) => (j === 0 ? 100 : j === 1 ? i : 0))));
+    const { rpc, calls } = multiRpc({});
+    const got = await readIssuerV2NameHashes(rpc, ADDRS, signers);
+    expect(calls.map((c) => c.length)).toEqual([100, 30]);
+    expect(got.size).toBe(130);
+    const empty = multiRpc({});
+    expect((await readIssuerV2NameHashes(empty.rpc, ADDRS, [])).size).toBe(0);
+    expect(empty.calls.length).toBe(0);
   });
 });

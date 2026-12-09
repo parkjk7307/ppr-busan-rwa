@@ -388,6 +388,259 @@
   font-weight: var(--w-medium);
 }
 
+/* 관심 분야(live-demo 브랜치에만, D-LIVE-5): 이번 주 줄과 같은 머리, 묶음은 가로로 넘기는 카드 줄 */
+.mk-interest {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mk-interest-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mk-interest-bundle {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.mk-interest-bundle h3 {
+  font-size: var(--t-body);
+  font-weight: var(--w-heading);
+}
+
+.mk-interest-list {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0 0 6px;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.mk-interest-list > li {
+  display: flex;
+  flex: 0 0 min(280px, 85%);
+}
+
+.mk-interest-list .mk-card {
+  width: 100%;
+}
+
+.mk-interest-empty {
+  margin: 0;
+  padding: 16px 18px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+/* 관심 분야의 모의 표시와 꾸준히 6칸 줄(D-LIVE-5). 칸은 모양으로도 나눔: 꽉 찬 칸 / 빗금 칸 / 테두리만 */
+.mk-mock-mark {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  padding: 1px 7px;
+  border: 1px dashed var(--ink);
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: var(--w-heading);
+  vertical-align: middle;
+}
+
+.mk-interest-mocknote {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.mk-interest-mock {
+  margin: 8px 0 0;
+  color: var(--ink);
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+}
+
+.mk-steady {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mk-steady-cells {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mk-steady-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.mk-steady-box {
+  display: inline-block;
+  width: 22px;
+  height: 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+  background: transparent;
+  vertical-align: middle;
+}
+
+.mk-steady-cell[data-state='on'] .mk-steady-box,
+.mk-steady-box[data-state='on'] {
+  background: var(--ink);
+}
+
+.mk-steady-cell[data-state='late'] .mk-steady-box,
+.mk-steady-box[data-state='late'] {
+  background: repeating-linear-gradient(135deg, var(--ink) 0 2px, transparent 2px 5px);
+}
+
+.mk-steady-month {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.mk-steady-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.mk-steady-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mk-steady-legend .mk-steady-box {
+  width: 14px;
+  height: 10px;
+}
+
+/* 서류 출처 구분(D-LIVE-6): 글자 + 칸 모양. 발급처 있음 = 채운 네모, 고객사 작성 = 테두리 네모 */
+.mk-src {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+}
+
+.mk-src i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: 2px;
+}
+
+.mk-src[data-src='issued'] i {
+  background: var(--ink);
+}
+
+.mk-src-line {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.mk-src-help {
+  margin: 0;
+}
+
+/* 판단 재료 세 줄(D-LIVE-7): 이름 칸 + 값. 있음 = 채운 네모, 없음 = 테두리 네모(글자에도 "없음") */
+.mk-factlines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.mk-factlines-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--t-small);
+  font-weight: var(--w-heading);
+}
+
+.mk-factlines dl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.mk-factline {
+  display: grid;
+  grid-template-columns: 7.5em 1fr;
+  gap: 8px;
+  font-size: var(--t-small);
+}
+
+.mk-factline dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+}
+
+.mk-factline dt i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--ink);
+  border-radius: 2px;
+}
+
+.mk-factline[data-has='true'] dt i {
+  background: var(--ink);
+}
+
+.mk-factline dd {
+  margin: 0;
+  color: var(--ink);
+}
+
+.mk-factlines-note {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.mk-factlines-wide .mk-factline {
+  font-size: var(--t-sub);
+}
+
+/* 카드(좁은 폭): 이름 위, 값 아래 */
+.mk-factlines:not(.mk-factlines-wide) .mk-factline {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+.mk-factlines:not(.mk-factlines-wide) .mk-factline dd {
+  padding-left: 15px;
+}
+
 /* ── 둘러보기: 필터와 결과 ── */
 .mk-layout {
   display: flex;
@@ -2223,4 +2476,280 @@ body:has(.mk-tray-wrap) {
   .mk-cmp-table td {
     padding: 12px;
   }
+}
+
+/* 관심 분야: 필수 문서를 모두 올린 곳만(D-LIVE-9) */
+.mk-interest-full {
+  align-self: flex-start;
+}
+
+/* 빠진 필수 문서 알림(D-LIVE-10): 내 자산일 때 필수 문서 아래 */
+.mk-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 16px 18px;
+}
+
+.mk-missing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mk-missing-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mk-missing-list .mk-line-btn {
+  margin-left: auto;
+}
+
+/* 화면 안 새 자산 알림(D-LIVE-11) */
+.mk-interest-since {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: var(--t-small);
+}
+
+/* 문서 종류별 날짜 칸(D-LIVE-12): 꽉 찬 칸(그때그때·올린 날) / 빗금 칸(나중) / 테두리만(없음), 모의는 점선 */
+.mk-dd {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+}
+
+.mk-dd-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.mk-dd-row {
+  display: grid;
+  grid-template-columns: 8.5em max-content;
+  align-items: center;
+  gap: 10px;
+}
+
+.mk-dd-name {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  white-space: nowrap;
+}
+
+.mk-dd-cells {
+  display: flex;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mk-dd-cell {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 16px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: transparent;
+  vertical-align: middle;
+}
+
+.mk-dd-cell[data-state='on'],
+.mk-dd-cell[data-state='uploaded'] {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.mk-dd-cell[data-state='late'] {
+  border-color: var(--ink);
+  background: repeating-linear-gradient(135deg, var(--ink) 0 1.5px, transparent 1.5px 4px);
+}
+
+.mk-dd-cell[data-mock='true'] {
+  border-style: dashed;
+  opacity: 0.75;
+}
+
+.mk-dd-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.mk-dd-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 시연 자산 먼저 보기(데모 모드, D-LIVE-15) */
+.mk-demo-asset {
+  margin: 0;
+}
+
+/* 문서별 올린 기록(D-LIVE-17): 한 번 서류 줄, 달마다 서류는 칸 하나가 한 달 */
+.mk-dd-h3 {
+  margin: 4px 0 0;
+  font-size: var(--t-body);
+  font-weight: var(--w-heading);
+}
+
+.mk-dd-once {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mk-dd-once li {
+  display: grid;
+  grid-template-columns: auto 9em 1fr;
+  align-items: center;
+  gap: 10px;
+}
+
+.mk-dd-month {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.mk-dd-month .mk-dd-cell {
+  width: 24px;
+  height: 16px;
+}
+
+.mk-dd-cells:has(.mk-dd-month) {
+  gap: 4px;
+}
+
+.mk-dd-m {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.mk-dd-legend .mk-dd-cell {
+  width: 14px;
+  height: 10px;
+}
+
+/* 저장한 자산 날개 서랍(D-LIVE-19): 오른쪽 가장자리에 붙은 세로 단추, 패널은 기존 시트 */
+.sd-tab {
+  position: fixed;
+  top: 40%;
+  right: 0;
+  z-index: var(--z-dock);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 8px;
+  border: 1px solid var(--ink);
+  border-right: 0;
+  border-radius: 12px 0 0 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-small);
+  font-weight: var(--w-heading);
+  writing-mode: vertical-rl;
+  cursor: pointer;
+}
+
+.sd-tab svg {
+  writing-mode: horizontal-tb;
+}
+
+.sd-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+}
+
+.sd-name {
+  color: var(--ink);
+  font-weight: var(--w-heading);
+  text-decoration: none;
+}
+
+.sd-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sd-empty {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+.sd-all {
+  align-self: flex-start;
+}
+
+@media (max-width: 759px) {
+  .sd-tab {
+    top: auto;
+    bottom: 140px;
+  }
+}
+
+/* 필수 문서가 1~2개 남은 곳(D-LIVE-22) */
+.mk-premium {
+  display: inline-flex;
+  margin-left: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: var(--w-medium);
+  vertical-align: middle;
+}
+
+.mk-near-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 16px;
+  font-size: var(--t-small);
+}
+
+.mk-near-alert ul {
+  margin: 0;
+  padding-left: 18px;
 }

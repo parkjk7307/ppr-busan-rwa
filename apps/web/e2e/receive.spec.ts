@@ -146,6 +146,7 @@ test.describe.serial('M2 받은 꾸러미·공개 대조', () => {
     // 증권사: 내 소싱 · 연락 중 → 받은 꾸러미 열기 → 열자마자 맞춰 봄
     await f.goto('/sourcing');
     await f.getByTestId('sourcing-tab-contacting').click();
+    await f.locator(`[data-testid="sourcing-pick"][data-asset="${asset}"]`).click(); // 연락 중: 왼쪽 줄을 눌러 고름(D-LIVE-29)
     const open = f.locator(`[data-testid="sourcing-row"][data-asset="${asset}"]`).getByTestId('open-bundle');
     await expect(open).toBeVisible({ timeout: 30_000 });
     const saved = f.waitForEvent('download');

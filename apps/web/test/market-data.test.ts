@@ -15,7 +15,7 @@ import type { JudgeResultV2 } from '@ppr/judge';
 import { buildServer } from '@ppr/relay/server';
 import { openDb } from '@ppr/relay/db';
 import { ServerUnreachableError } from '../lib/api';
-import { listMarketFromChain, loadMarket, loadMarketAsset, verifiedHolderName, type IssuerNameRow, type MarketSource } from '../lib/assets';
+import { listMarketFromChain, loadMarket, loadMarketAsset, sharedFlight, verifiedHolderName, type IssuerNameRow, type MarketSource } from '../lib/assets';
 import { shortAddr } from '../lib/format';
 import { MARKET_FIXTURE } from './fixtures/judge-v2';
 
@@ -37,9 +37,9 @@ function source(o: { names?: IssuerNameRow[] | null; metas?: Record<string, unkn
     throw new Error(`모르는 길 ${path}`);
   });
   const issuerNames = vi.fn(async () => (o.names === undefined ? null : o.names));
-  const chainNameHash = vi.fn(async (holder: string) => o.chainHashes?.[holder] ?? null);
-  const src: MarketSource = { get: get as MarketSource['get'], issuerNames, chainNameHash };
-  return { src, get, issuerNames, chainNameHash };
+  const chainNameHashes = vi.fn(async (holders: string[]) => new Map(holders.map((h) => [h, o.chainHashes?.[h] ?? null] as const)));
+  const src: MarketSource = { get: get as MarketSource['get'], issuerNames, chainNameHashes };
+  return { src, get, issuerNames, chainNameHashes };
 }
 
 const metaOf = (name: string) => ({ name, region: '경기', category: 1, howItEarns: '모의 설명' });
@@ -85,13 +85,32 @@ describe('loadMarket: API-02 + 소개 칸 + 확인된 회사 이름', () => {
     const s = source({ names: null, metas: { [A.asset]: metaOf('x') }, chainHashes: { [A.holder]: issuerNameHash(SALT, NAME_A) } });
     const es = await loadMarket(s.src);
     expect(es.every((e) => e.meta.holderName === null)).toBe(true);
-    expect(s.chainNameHash).not.toHaveBeenCalled();
+    expect(s.chainNameHashes).not.toHaveBeenCalled();
   });
 
   it('이름 줄이 있는 보유자만 체인 지문을 읽고, 같은 보유자는 한 번', async () => {
     const s = source({ names: [{ pubkey: A.holder, name: NAME_A, salt: toHex(SALT) }], chainHashes: { [A.holder]: issuerNameHash(SALT, NAME_A) } });
     await loadMarket(s.src);
-    expect(s.chainNameHash.mock.calls.map((c) => c[0])).toEqual([A.holder]);
+    expect(s.chainNameHashes.mock.calls.map((c) => c[0])).toEqual([[A.holder]]);
+  });
+
+  it('보유자가 여럿이어도 체인 지문은 한 번에 묶어 물음(D-LIVE-36: 공개 개발망의 요청 제한)', async () => {
+    const s = source({
+      names: [A, B, C].map((r, i) => ({ pubkey: r.holder, name: `모의 ${i}사`, salt: toHex(SALT) })),
+      chainHashes: { [A.holder]: issuerNameHash(SALT, '모의 0사'), [C.holder]: issuerNameHash(SALT, '모의 2사') },
+    });
+    const es = await loadMarket(s.src);
+    expect(s.chainNameHashes).toHaveBeenCalledTimes(1);
+    expect([...s.chainNameHashes.mock.calls[0]![0]].sort()).toEqual([...new Set([A.holder, B.holder, C.holder])].sort());
+    expect(es.map((e) => e.meta.holderName)).toEqual(results.map((r) => (r.holder === B.holder ? null : r.holder === A.holder ? '모의 0사' : '모의 2사')));
+  });
+
+  it('체인 지문을 읽지 못해도 목록은 그대로(이름만 없음)', async () => {
+    const s = source({ names: [{ pubkey: A.holder, name: NAME_A, salt: toHex(SALT) }] });
+    s.chainNameHashes.mockRejectedValueOnce(new Error('429'));
+    const es = await loadMarket(s.src);
+    expect(es.map((e) => e.result.asset)).toEqual(results.map((r) => r.asset));
+    expect(es.every((e) => e.meta.holderName === null)).toBe(true);
   });
 });
 
@@ -209,7 +228,7 @@ describe('서버가 꺼졌을 때: 체인 직접 목록(listMarketFromChain)', (
     const src: MarketSource = {
       get: async () => { throw new ServerUnreachableError(); },
       issuerNames: async () => { throw new ServerUnreachableError(); },
-      chainNameHash: async () => null,
+      chainNameHashes: async () => new Map(),
     };
     const es = await loadMarket(src, { rpc: rpc as never, program: PROGRAM });
     expect(es.map((e) => e.result.asset)).toEqual([addr(32), addr(30), addr(31)]);
@@ -221,7 +240,7 @@ describe('서버가 꺼졌을 때: 자산 하나도 체인에서 직접(2판 M3,
   const unreachable: MarketSource = {
     get: async () => { throw new ServerUnreachableError(); },
     issuerNames: async () => { throw new ServerUnreachableError(); },
-    chainNameHash: async () => null,
+    chainNameHashes: async () => new Map(),
   };
   it('loadMarketAsset이 서버에 닿지 않으면 체인에서 그 자산을 직접 판정(중계 서버 API-03과 같은 결과, 소개 칸·회사 이름 없음)', async () => {
     const { rpc } = await v2Chain();
@@ -258,5 +277,32 @@ describe('해지된 보유자의 자산은 둘러보기 목록에서 빠짐(2판
     const one = await app.inject({ method: 'GET', url: `/api/assets/${addrV2(33)}` });
     expect(one.statusCode).toBe(200);
     expect((one.json() as JudgeResultV2).holderRevoked).toEqual({ at: 1500, reason: 3 });
+  });
+});
+
+describe('sharedFlight: 같은 때에 부른 읽기는 하나만 나감(D-LIVE-36)', () => {
+  it('끝나기 전에 또 부르면 같은 답을 함께 기다리고, 끝난 뒤에는 새로 읽음', async () => {
+    let n = 0;
+    let done!: (v: number) => void;
+    const read = sharedFlight(() => { n++; return new Promise<number>((r) => { done = r; }); });
+    const [a, b, c] = [read('k'), read('k'), read('k')];
+    expect(n).toBe(1);
+    done(7);
+    expect(await Promise.all([a, b, c])).toEqual([7, 7, 7]);
+    const d = read('k');
+    expect(n).toBe(2);
+    done(8);
+    expect(await d).toBe(8);
+  });
+
+  it('열쇠가 다르면(로그인 여부) 따로 읽고, 실패는 함께 받되 다음에는 다시 읽음', async () => {
+    let n = 0;
+    const read = sharedFlight(async () => { n++; if (n === 2) throw new Error('boom'); return n; });
+    expect(await read('in')).toBe(1);
+    const [x, y, z] = [read('in'), read('in'), read('out')];
+    await expect(x).rejects.toThrow('boom');
+    await expect(y).rejects.toThrow('boom');
+    expect(await z).toBe(3);
+    expect(await read('in')).toBe(4);
   });
 });

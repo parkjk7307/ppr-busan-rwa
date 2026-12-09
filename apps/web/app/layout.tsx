@@ -22,9 +22,12 @@ import '../styles/screens/admin.css';
 import '../styles/screens/requests.css';
 import '../styles/screens/account.css';
 import '../styles/screens/market.css';
+import '../styles/screens/browse.css';
 import '../styles/screens/sourcing.css';
 import '../styles/screens/holder-v2.css';
 import '../styles/screens/check.css';
+import '../styles/screens/demo.css';
+import '../styles/screens/line-theme.css';
 
 export const metadata: Metadata = {
   title: COPY.market.brand,

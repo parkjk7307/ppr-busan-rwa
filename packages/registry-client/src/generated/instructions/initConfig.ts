@@ -51,7 +51,7 @@ export type InitConfigInstruction<
   TAccountPayer extends string | AccountMeta<string> = string,
   TAccountConfig extends string | AccountMeta<string> = string,
   TAccountProgram extends string | AccountMeta<string> =
-    "C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF",
+    "FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8",
   TAccountProgramData extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
@@ -206,7 +206,7 @@ export async function getInitConfigInstructionAsync<
   }
   if (!accounts.program.value) {
     accounts.program.value =
-      "C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF" as Address<"C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF">;
+      "FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8" as Address<"FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8">;
   }
   if (!accounts.systemProgram.value) {
     accounts.systemProgram.value =
@@ -308,7 +308,7 @@ export function getInitConfigInstruction<
   // Resolve default values.
   if (!accounts.program.value) {
     accounts.program.value =
-      "C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF" as Address<"C69JpYcxr2zprajJ3bfk2HsoMCqGUGN57eyhXFDTUjaF">;
+      "FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8" as Address<"FrYuHosp4Zos6iVFYhBiQDeoaBYUZacuMft7XBYZSDP8">;
   }
   if (!accounts.systemProgram.value) {
     accounts.systemProgram.value =

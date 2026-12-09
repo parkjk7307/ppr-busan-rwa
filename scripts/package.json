@@ -22,7 +22,11 @@
     "perf:detail": "tsx perf-detail.ts",
     "verify:build": "tsx verify-build.ts",
     "holder:revoke": "tsx revoke-holder.ts",
-    "check:deployed": "tsx check-deployed.ts"
+    "check:deployed": "tsx check-deployed.ts",
+    "live:approve": "tsx live-approve.ts",
+    "live:holder": "tsx live-holder.ts",
+    "live:mock-holders": "tsx live-mock-holders.ts",
+    "live:wind": "tsx live-wind.ts"
   },
   "dependencies": {
     "@ppr/chain": "workspace:*",

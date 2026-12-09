@@ -8,7 +8,7 @@ import type { Account } from './session';
 
 export type PhoneTab = { href: string; key: 'browse' | 'compare' | 'sourcing' | 'verify' | 'assets' | 'uploads' };
 
-const COVERED = new Set(['/', '/sourcing']);
+const COVERED = new Set(['/', '/compare', '/sourcing']);
 /** 보유자 메뉴(lib/wallet.ts menuForAccount): 둘러보기 + 고객사 화면(HolderShell 왼쪽 메뉴가 모두 이음) */
 const HOLDER_COVERED = new Set(['/', '/holder/assets', '/holder/upload', '/holder/uploads', '/holder/requests']);
 
