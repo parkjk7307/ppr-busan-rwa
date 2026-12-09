@@ -61,3 +61,34 @@ export async function ensureDemoHolderKey<K extends KeyLike>(a: Account, d: {
     return null;
   }
 }
+
+/**
+ * 공용 증권사 열쇠의 공개 백업(D-LIVE-41, 사용자 요청 2026-12-09: "데모에서는 원본도 받을 수 있게끔"). 모의 계정이라 공개해도 됨.
+ * 열쇠 씨앗은 정해진 식 SHA-256("ppr-demo-firm-key-v1:" + judge@demo.ppr.test)이고, 암호는 공용 고객사 백업과 같은 공개 암호.
+ * 이 열쇠는 증권사의 암호화 공개키에 서명하는 데만 쓰임(체인 거래에 서명하지 않음, 등록부에 등록되지 않음)
+ */
+export const DEMO_FIRM_BACKUP = '/samples/judge-firm-key.json';
+export const DEMO_FIRM_PASSWORD = DEMO_HOLDER_PASSWORD;
+
+/**
+ * "증권사로 둘러보기" 뒤: 이 기기에 계정과 맞는 서명 열쇠가 없으면 공개 백업을 불러와 이 기기 열쇠로 두고,
+ * 계정에 다른 기기의 열쇠가 묶여 있으면 공용 열쇠로 다시 묶음(증권사 계정은 열쇠를 바꿔 묶을 수 있음). 그래야 자산 상세의 "원본도 받을래요"를 켤 수 있음.
+ * 이 기기에 계정과 맞는 열쇠가 이미 있으면 건드리지 않음. 실패하면 null(둘러보기는 그대로, 원본 받기만 못 켬)
+ */
+export async function ensureDemoFirmKey<K extends KeyLike>(a: Account, d: {
+  load(accountId: string): Promise<K | null>;
+  fetchBackup(href: string): Promise<Blob>;
+  importBackup(file: Blob, password: string, accountId: string, expectedAddress?: string): Promise<K>;
+  bind(account: Account, key: K): Promise<Account>;
+}): Promise<{ key: K; account: Account } | null> {
+  if (a.role !== 'firm') return null;
+  try {
+    const have = await d.load(a.id);
+    if (have && have.address === a.signer) return { key: have, account: a };
+    const key = await d.importBackup(await d.fetchBackup(DEMO_FIRM_BACKUP), DEMO_FIRM_PASSWORD, a.id);
+    const account = a.signer === key.address ? a : await d.bind(a, key);
+    return { key, account };
+  } catch {
+    return null;
+  }
+}

@@ -17,7 +17,7 @@ import { testWalletFromWindow } from '../../lib/test-wallet';
 import { LoginCancelledError } from '../../lib/api';
 import { Button } from '../../components/ui/Button';
 import { WEB_CONFIG } from '../../lib/config';
-import { demoLandingPath, demoSignIn, ensureDemoHolderKey, type DemoWho } from '../../lib/demo-login';
+import { demoLandingPath, demoSignIn, ensureDemoFirmKey, ensureDemoHolderKey, type DemoWho } from '../../lib/demo-login';
 import { markChoseAnon } from '../../lib/first-screen';
 import { lineStyle } from '../../lib/category-line';
 import { categoryLabel } from '../../lib/market-view';
@@ -89,6 +89,14 @@ export default function LoginPage() {
         importBackup,
       });
       if (key) setSigner(key);
+      // 증권사: 이 기기에 공용 증권사 열쇠를 둬 "원본도 받을래요"를 켤 수 있게 함(D-LIVE-41). 실패해도 둘러보기는 그대로
+      const firm = await ensureDemoFirmKey(account, {
+        load: loadBrowserKey,
+        fetchBackup: async (href) => { const r = await fetch(href); if (!r.ok) throw new Error(String(r.status)); return r.blob(); },
+        importBackup,
+        bind: (acc, k) => client.bindKey(acc, k),
+      });
+      if (firm) { setAccount(firm.account); setSigner(firm.key); }
       router.push(demoLandingPath(account));
     } catch {
       setError(COPY.account.demoFailed);

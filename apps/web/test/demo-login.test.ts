@@ -108,3 +108,52 @@ describe('고객사로 둘러보기: 이 기기에 열쇠가 없으면 공개 �
     expect(await ensureDemoHolderKey(acct({ role: 'holder', signer: null }), deps)).toBeNull();
   });
 });
+
+describe('증권사로 둘러보기: 이 기기에 공용 증권사 열쇠를 저절로 둬 원본 받기를 켤 수 있게 함(D-LIVE-41)', () => {
+  it('맞는 열쇠가 있으면 그대로, 없거나 다르면 공개 백업을 불러오고 계정에 묶인 열쇠가 다르면 다시 묶음, 실패해도 던지지 않음', async () => {
+    const { ensureDemoFirmKey, DEMO_FIRM_BACKUP, DEMO_FIRM_PASSWORD } = await import('../lib/demo-login');
+    expect(DEMO_FIRM_BACKUP).toBe('/samples/judge-firm-key.json');
+    const demoKey = { address: 'DemoFirmKey111' };
+    const calls: string[] = [];
+    const deps = {
+      load: async () => { calls.push('load'); return null as { address: string } | null; },
+      fetchBackup: async (href: string) => { calls.push(`fetch:${href}`); return new Blob(['{}']); },
+      importBackup: async (_b: Blob, pw: string, id: string, expected?: string) => { calls.push(`import:${pw}:${id}:${expected}`); return demoKey; },
+      bind: async (a: ReturnType<typeof acct>, k: { address: string }) => { calls.push(`bind:${a.id}:${k.address}`); return { ...a, signer: k.address }; },
+    };
+    // 1) 계정에 다른 기기의 열쇠가 묶여 있고 이 기기에는 열쇠가 없음 → 백업 불러오기 + 다시 묶기
+    const other = acct({ id: 'f1', role: 'firm', signer: 'SomeoneElse999' });
+    const r1 = await ensureDemoFirmKey(other, deps);
+    expect(r1?.key).toBe(demoKey);
+    expect(r1?.account.signer).toBe('DemoFirmKey111');
+    expect(calls).toEqual(['load', `fetch:${DEMO_FIRM_BACKUP}`, `import:${DEMO_FIRM_PASSWORD}:f1:undefined`, 'bind:f1:DemoFirmKey111']);
+    // 2) 계정에 이미 공용 열쇠가 묶여 있음 → 불러오기만(다시 묶지 않음)
+    calls.length = 0;
+    const bound = acct({ id: 'f1', role: 'firm', signer: 'DemoFirmKey111' });
+    const r2 = await ensureDemoFirmKey(bound, deps);
+    expect(r2?.account).toBe(bound);
+    expect(calls.filter((c) => c.startsWith('bind'))).toEqual([]);
+    // 3) 이 기기에 계정과 맞는 열쇠가 이미 있음 → 아무것도 하지 않고 그대로
+    calls.length = 0;
+    const mine = { address: 'SomeoneElse999' };
+    const r3 = await ensureDemoFirmKey(other, { ...deps, load: async () => mine });
+    expect(r3?.key).toBe(mine);
+    expect(calls).toEqual([]);
+    // 4) 실패는 null(원본 받기만 못 켬, 둘러보기는 그대로), 고객사 계정은 하지 않음
+    expect(await ensureDemoFirmKey(other, { ...deps, importBackup: async () => { throw new Error('bad'); } })).toBeNull();
+    expect(await ensureDemoFirmKey(other, { ...deps, bind: async () => { throw new Error('409'); } })).toBeNull();
+    expect(await ensureDemoFirmKey(acct({ role: 'holder', signer: 'x' }), deps)).toBeNull();
+  });
+
+  it('공개 백업 파일이 저장소에 있고 백업 형식이며, 공용 고객사 열쇠와 다른 열쇠다', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const dir = join(__dirname, '..', 'public', 'samples');
+    const firm = JSON.parse(readFileSync(join(dir, 'judge-firm-key.json'), 'utf8'));
+    const holder = JSON.parse(readFileSync(join(dir, 'judge-holder-key.json'), 'utf8'));
+    expect(firm.format).toBe(holder.format);
+    expect(firm.iterations).toBe(holder.iterations);
+    expect(typeof firm.ciphertext).toBe('string');
+    expect(firm.publicKey).not.toBe(holder.publicKey);
+  });
+});
